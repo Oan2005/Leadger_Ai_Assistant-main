@@ -73,8 +73,6 @@ def delete_invitation(invitation_id):
     except Exception as e:
         print(e)
         raise HTTPException(e)
-    finally:
-        conn.close()
 def check_invitation_accepted(email: str):
     with connect_to_database() as conn:
         with conn.cursor() as cur:

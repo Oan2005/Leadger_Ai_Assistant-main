@@ -496,15 +496,26 @@ Analyze the provided inputs and return ONLY the final JSON object.
 
 """
 
-def analysis_process(conversation_id: str):
+def analysis_process(
+    conversation_id: str,
+    question: str | None = None,
+    answer: str | None = None,
+    confidence: float | None = None,
+):
+    """Classify a completed conversation and store the results.
+
+    If ``question``, ``answer``, and ``confidence`` are supplied, the
+    database round-trip is skipped.  Pass them from the chat endpoint
+    to avoid a redundant SELECT.
+    """
     try:
-        get_data = get_conversation_analysis(conversation_id)
-        if get_data is False:
-            raise HTTPException(status_code=404,detail="Conversation id is not exists")
-        question = get_data[0][0]
-        answer = get_data[0][1]
-        confidence = get_data[0][2]
-        #print(question,answer,confidence)
+        if question is None or answer is None or confidence is None:
+            get_data = get_conversation_analysis(conversation_id)
+            if get_data is False:
+                raise HTTPException(status_code=404, detail="Conversation id does not exist")
+            question = get_data[0][0]
+            answer = get_data[0][1]
+            confidence = get_data[0][2]
 
         request = client.chat.completions.create(
             model="openai/gpt-oss-20b",

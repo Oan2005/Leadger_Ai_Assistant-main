@@ -34,28 +34,29 @@ def get_current_user(
 
 def require_admin(current_user=Depends(get_current_user)):
     role = get_user_role(current_user.id)
-
     if role != "admin":
         raise HTTPException(
             status_code=403,
-            detail="You are not allowed to perform this operation"
+            detail="You are not allowed to perform this operation",
         )
-
     return current_user
+
 
 def require_hr(current_user=Depends(get_current_user)):
     role = get_user_role(current_user.id)
     if role != "hr":
-        raise HTTPException(status_code=403, detail="You are not allowed to perform this operation")
+        raise HTTPException(
+            status_code=403,
+            detail="You are not allowed to perform this operation",
+        )
     return current_user
+
 
 def require_hr_admin(current_user=Depends(get_current_user)):
     role = get_user_role(current_user.id)
-
-    if role != "hr" and role != "admin":
+    if role not in ("hr", "admin"):
         raise HTTPException(
             status_code=403,
-            detail="You are not allowed to perform this operation"
+            detail="You are not allowed to perform this operation",
         )
-
     return current_user

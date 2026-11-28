@@ -100,9 +100,7 @@ def insert_chunks(embedded_chunks, namespace_name: str):
 
     print(f"✅ Upserted: {response}")
 
-    stats = index.describe_index_stats()
-
-    return stats
+    return {"upserted_count": getattr(response, "upserted_count", len(embedded_chunks))}
 def delete_chunks(document_id, namespace_name):
     try:
         response = index.delete(

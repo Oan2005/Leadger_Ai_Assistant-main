@@ -1,17 +1,23 @@
-from app.supabase_client_package.supabase_connection import Supabase_client, Supabase_admin
+from app.database.db_connection import connect_to_database
 
-def get_user_role(user_id):
+
+def get_user_role(user_id: str) -> str | None:
+    """Return the user's role from PostgreSQL.
+
+    Using the direct Postgres connection is faster than a Supabase REST
+    call and avoids a second network round-trip on every authenticated
+    request (``get_current_user`` already hits Supabase once).
+
+    Returns the role string, or ``None`` if the user is not found.
+    """
     try:
-        user_information = (
-            Supabase_client
-            .table("users")
-            .select("role")
-            .eq("user_id", user_id)
-            .single()
-            .execute()
-        )
-
-        role = user_information.data["role"]
-        return role
+        with connect_to_database() as con:
+            with con.cursor() as cur:
+                cur.execute(
+                    "SELECT role FROM users WHERE user_id = %s;",
+                    (user_id,),
+                )
+                row = cur.fetchone()
+                return row[0] if row else None
     except Exception as e:
-        return {"error": str(e)}
+        return None

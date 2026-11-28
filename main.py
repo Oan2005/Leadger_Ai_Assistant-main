@@ -1,6 +1,9 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
+
 from app.auth.Auth_endpoint import auth_router
-from app.routes.employee_assistant_route import employee_router
+from app.routes.employee_assistant_route import employee_router, _analysis_pool
 from app.routes.namespace_state_route import namespace_route
 from app.routes.users_route import users_route
 from app.routes.company_route import company_route
@@ -8,7 +11,14 @@ from app.routes.Admin_document_operations import admin_router
 from app.routes.analysis_metrics_route import analysis_chat_route
 
 
-app = FastAPI()
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    yield
+    # Gracefully drain the background analysis thread pool on shutdown
+    _analysis_pool.shutdown(wait=True, cancel_futures=False)
+
+
+app = FastAPI(lifespan=lifespan)
 
 app.include_router(analysis_chat_route)
 # auth endpoints

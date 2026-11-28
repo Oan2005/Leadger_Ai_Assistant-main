@@ -5,6 +5,7 @@ pinecone==10.0.0
 psycopg2==2.9.12
 pydantic==2.13.5
 python-dotenv==1.2.3
+python-multipart==0.0.34
 resend==2.39.0
 sentence_transformers==5.4.1
 supabase==2.31.0

@@ -18,64 +18,60 @@ def create_app(
     phone: str,
     user_supabase_id: str
 ):
-    con = None
-
+    # Both inserts share one transaction: the pooled connection commits on
+    # success and rolls back if either insert fails.
     try:
-        con = connect_to_database()
+        with connect_to_database() as con:
+            with con.cursor() as cur:
 
-        with con.cursor() as cur:
-
-            # 1. Create company
-            cur.execute(
-                """
-                INSERT INTO companies (
-                    company_name,
-                    namespace
-                )
-                VALUES (%s, %s)
-                RETURNING company_id;
-                """,
-                (
-                    company_data.company_name,
-                    company_data.namespace,
-                ),
-            )
-
-            company_id = cur.fetchone()[0]
-
-            # 2. Create first admin
-            cur.execute(
-                """
-                INSERT INTO users (
-                    user_id,
-                    company_id,
-                    full_name,
-                    email,
-                    role,
-                    phone
-                )
-                VALUES (%s, %s, %s, %s, %s, %s)
-                RETURNING *;
-                """,
-                (
-                    user_supabase_id,
-                    company_id,
-                    full_name,
-                    email,
-                    "admin",
-                    phone,
-                ),
-            )
-
-            user_details = cur.fetchone()
-
-            if user_details is None:
-                raise RuntimeError(
-                    "User INSERT returned no row."
+                # 1. Create company
+                cur.execute(
+                    """
+                    INSERT INTO companies (
+                        company_name,
+                        namespace
+                    )
+                    VALUES (%s, %s)
+                    RETURNING company_id;
+                    """,
+                    (
+                        company_data.company_name,
+                        company_data.namespace,
+                    ),
                 )
 
-        # Both inserts succeeded
-        con.commit()
+                company_id = cur.fetchone()[0]
+
+                # 2. Create first admin
+                cur.execute(
+                    """
+                    INSERT INTO users (
+                        user_id,
+                        company_id,
+                        full_name,
+                        email,
+                        role,
+                        phone
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                    RETURNING *;
+                    """,
+                    (
+                        user_supabase_id,
+                        company_id,
+                        full_name,
+                        email,
+                        "admin",
+                        phone,
+                    ),
+                )
+
+                user_details = cur.fetchone()
+
+                if user_details is None:
+                    raise RuntimeError(
+                        "User INSERT returned no row."
+                    )
 
         return {
             "company_id": company_id,
@@ -83,20 +79,8 @@ def create_app(
         }
 
     except Exception:
-        if con is not None:
-            try:
-                con.rollback()
-            except Exception:
-                logger.exception(
-                    "Database rollback failed in create_app."
-                )
-
         logger.exception("create_app failed.")
         raise
-
-    finally:
-        if con is not None:
-            con.close()
 
 
 def create_company(company_name: str, namespace: str):
@@ -126,7 +110,6 @@ def create_company(company_name: str, namespace: str):
                 }
 
     except Exception as e:
-        con.rollback()
         print(e)
         return {
             "success": False,
@@ -236,12 +219,10 @@ def get_company_by_id(company_id: str):
                 company = cur.fetchone()
                 if company is None:
                     return None
-                return {"success": True,"company_name": company[1],"company_id": company[0],"company_namespace": company[3]}
+                return {"success": True, "company_name": company[1], "company_id": company[0], "company_namespace": company[3]}
     except Exception as e:
         print(e)
-        return {"success":False,"error":e}
-    finally:
-        con.close()
+        return {"success": False, "error": e}
 
 def get_namespace_by_company_id(company_id:str):
     try:

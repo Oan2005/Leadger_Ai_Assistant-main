@@ -26,5 +26,6 @@ def create_documents_from_pinecone(
                 records
             )
 
+            con.commit()
             return len(records)
 

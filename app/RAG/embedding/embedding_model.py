@@ -33,21 +33,27 @@ def embedd_chunks(chunks: list):
     """
     Embed a list of document chunks into Pinecone-ready vector records.
 
-    Args:
-        chunks (list): Chunk objects (e.g. `Final_Document`) each
-            exposing `.id` and `.metadata["text"]`.
+    Uses batch encoding so all texts are processed in a single forward
+    pass through the transformer, which is significantly faster than
+    encoding each chunk individually.
 
     Returns:
         list[dict]: A list beginning with an empty placeholder dict,
-        followed by one `{"id", "values", "metadata"}` record per input
-        chunk. (Existing behavior — see note above.)
+        followed by one ``{"id", "values", "metadata"}`` record per input
+        chunk. (Existing placeholder behaviour preserved for callers that
+        slice with ``[1:]``.)
     """
+    if not chunks:
+        return [{}]
+
+    texts = [chunk.metadata["text"] for chunk in chunks]
+    vectors = encoder_model.encode(texts, batch_size=32, show_progress_bar=False)
+
     rag = [{}]
-    for chunk in chunks:
+    for chunk, vec in zip(chunks, vectors):
         rag.append({
             "id": chunk.id if chunk.id else "",
-            "values": encoder_model.encode(chunk.metadata["text"]).tolist(),
-            "metadata": chunk.metadata
-        }
-        )
+            "values": vec.tolist(),
+            "metadata": chunk.metadata,
+        })
     return rag

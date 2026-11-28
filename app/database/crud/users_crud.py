@@ -1,6 +1,4 @@
 from fastapi import HTTPException
-from nbclient import execute
-
 from app.database.db_connection import connect_to_database
 from pydantic import BaseModel,EmailStr
 from app.supabase_client_package .supabase_connection import Supabase_admin

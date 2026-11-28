@@ -55,26 +55,24 @@ def create_documents(data: documents):
     except Exception as e:
         raise e
 
-def delete_documents_from_database(document_id,company_id):
+def delete_documents_from_database(document_id, company_id):
     try:
         with connect_to_database() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
                     UPDATE documents
-                set 
-                 status = 'deleted',
-                 deleted_at = NOW()
-                WHERE document_id = %s AND company_id = %s;
-                    """
-                ,(document_id,company_id))
+                    SET status = 'deleted', deleted_at = NOW()
+                    WHERE document_id = %s AND company_id = %s;
+                    """,
+                    (document_id, company_id),
+                )
                 if cur.rowcount == 0:
                     return False
                 conn.commit()
-                return {"success": True,"message":f"the document {document_id} has been deleted from the pinecone database"}
+                return {"success": True, "message": f"the document {document_id} has been deleted from the pinecone database"}
     except Exception as e:
-        conn.rollback()
-        raise HTTPException(400,str(e))
+        raise HTTPException(400, str(e))
 
 def get_documents(company_id:str):
     try:
@@ -112,7 +110,6 @@ def archive_documents_from_database(document_id:str, company_id:str):
                 return {"success": True,"message":"document archived successfully from pinecone database"}
 
     except Exception as e:
-        conn.rollback()
         return {"success": False, "message": f"Error archiving document: {e}"}
 
 

@@ -30,7 +30,7 @@ def get_users_by_company_id(company_id):
 
 def get_user_by_id(user_id):
     try:
-        with connect_to_database() as con:
+        with connect_to_database(autocommit=True) as con:
             with con.cursor() as cur:
 
                 cur.execute(
@@ -253,14 +253,17 @@ def create_user(data:users):
         print(e)
         return {"sucess": False,"error type":e}
 
-#Later
-def delete_user_by_id(user_id: str):
+def delete_user_by_id(user_id: str, company_id: str):
+    """Delete a member's auth account (which cascades to `users`) and their invitations.
+
+    Only deletes a user who belongs to `company_id`, the caller's own company. A user in any
+    other company is reported exactly like one that doesn't exist, so one company can never
+    delete, or even confirm the existence of, another company's members."""
     try:
-        if check_user_exists(user_id) is False:
-            raise "user not found"
         user_information = get_user_by_id(user_id)
+        if user_information is None or str(user_information["company_id"]) != str(company_id):
+            return {"success": False, "error": "User not found"}
         email = user_information["email"]
-        company_id = user_information["company_id"]
         response = Supabase_admin.auth.admin.delete_user(user_id)
 
         Supabase_admin.table("invitations") \
@@ -338,6 +341,23 @@ def check_user_exists(user_id:str):
                 return True
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"error occurd during retrive as {e}")
+
+
+def email_has_account(email: str) -> bool:
+    """True when anyone, in any company, already signed up with this email."""
+    with connect_to_database() as con:
+        with con.cursor() as cur:
+            cur.execute(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM users WHERE LOWER(TRIM(email)) = LOWER(TRIM(%s))
+                    UNION ALL
+                    SELECT 1 FROM auth.users WHERE LOWER(email) = LOWER(TRIM(%s))
+                );
+                """,
+                (email, email),
+            )
+            return cur.fetchone()[0]
 
 if __name__ == '__main__':
     print(check_user_exists("3800bca6-3868-42e2-a024-2e2dfb9186b7"))

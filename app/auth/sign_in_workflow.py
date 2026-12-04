@@ -2,7 +2,7 @@ from http.client import HTTPException
 from app.database.crud.users_crud import get_user_by_id
 from app.supabase_client_package.supabase_connection import Supabase_client, Supabase_admin
 from .auth_exceptions import InvalidCredentialsError
-from app.supabase_client_package.supabase_connection import Supabase_client
+from app.supabase_client_package.supabase_connection import session_auth_client
 from app.auth.auth_exceptions import InvalidCredentialsError
 from pydantic import BaseModel,EmailStr
 class SignInRequest(BaseModel):
@@ -12,7 +12,8 @@ class SignInRequest(BaseModel):
 
 def sign_in(data: SignInRequest):
     try:
-        response = Supabase_client.auth.sign_in_with_password({
+        # A throwaway client: the session belongs to this sign-in only, never to a shared client.
+        response = session_auth_client().sign_in_with_password({
             "email": data.email,
             "password": data.password
         })

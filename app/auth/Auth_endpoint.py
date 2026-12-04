@@ -1,71 +1,82 @@
+from app.auth.user_auth import caller_profile
 from fastapi import APIRouter,Depends,HTTPException
-from app.features.invitation.routes import create_invite_from_admin, validate_invitation
+from app.features.invitation.routes import create_invite_from_admin, validate_invitation, require_usable_invitation
 from app.auth.user_auth import require_admin
 from app.auth.sign_in_workflow import sign_in
 from app.database.crud.company_crud import create_app, get_company_by_id, delete_company
 from app.database.crud.users_crud import get_user_by_id, create_invited_user, users
 from app.models.pydantic_classes.users_pydantic import RefreshTokenRequest
-from app.supabase_client_package.supabase_connection import Supabase_client,Supabase_admin
-from app.auth.user_auth import get_current_user
+from app.supabase_client_package.supabase_connection import Supabase_client, Supabase_admin, session_auth_client
+from app.auth.user_auth import get_current_user, security
+from fastapi.security import HTTPAuthorizationCredentials
+from psycopg2 import errors as pg_errors
 from app.RAG.vector_database.pinecone_client import create_namespace
 import hashlib
 import logging
 from app.database.crud.company_crud import Company
 from app.models.pydantic_classes.auth_pydantic import *
 from datetime import datetime, timezone
-from app.database.crud.invitation_crud import get_invitation, check_invitation_accepted, mark_as_accepted
+from app.database.crud.invitation_crud import check_invitation_accepted, mark_as_accepted
 from app.auth.auth_exceptions import (
 InvalidCredentialsError
 )
+from supabase_auth.errors import AuthApiError
 
 logger = logging.getLogger(__name__)
 auth_router: APIRouter = APIRouter(tags=["auth"])
+
+_NAMESPACE_CONSTRAINTS = {"companies_namespace_key", "companies_namespace_lower_key"}
+
+
+def _rollback_signup(user_id, company_id, namespace_created: bool) -> None:
+    """Undo a failed signup.
+
+    The auth user goes first: deleting it cascades to the admin's `users` row, which otherwise
+    blocks deleting the company (users.company_id has no ON DELETE CASCADE), leaving an orphan
+    company that holds the namespace forever. The Pinecone namespace is deleted only if this
+    signup created it; when it already existed it isn't ours and its vectors must not be wiped."""
+    if user_id:
+        try:
+            Supabase_admin.auth.admin.delete_user(user_id)
+        except Exception:
+            logger.exception("Failed to rollback Auth user: %s", user_id)
+
+    if company_id:
+        try:
+            result = delete_company(company_id, delete_vectors=namespace_created)
+            if isinstance(result, dict) and not result.get("success"):
+                logger.error("Failed to rollback company %s: %s", company_id, result.get("message"))
+        except Exception:
+            logger.exception("Failed to rollback company: %s", company_id)
 @auth_router.post(
     "/signup/invited",
     response_model=InvitedSignupResponse
 )
-async def sign_up_invited(data: InvitedSignupRequest):
+def sign_up_invited(data: InvitedSignupRequest):
     try:
-        hashed_token = hashlib.sha256(
-            data.token.encode()
-        ).hexdigest()
-
-        # 1. Get invitation
-        invitation_response = get_invitation(
-            token_hash=hashed_token
-        )
-
-        invitation = invitation_response
-
-        if invitation is None:
-            raise HTTPException(
-                status_code=400,
-                detail="Invalid invitation."
-            )
-
-        # 2. Check whether invitation was already used
-        if invitation["accepted_at"] is not None:
-            raise HTTPException(
-                status_code=400,
-                detail="Invitation already used."
-            )
-
-        # 3. Check expiration
-        if invitation["expires_at"] <= datetime.now(timezone.utc):
-            raise HTTPException(
-                status_code=400,
-                detail="Invitation has expired."
-            )
+        # 1-3. The invitation must exist and still be pending: not used, revoked or expired
+        invitation = require_usable_invitation(data.token)
+        hashed_token = invitation["token_hash"]
 
         # 4. Email comes ONLY from invitation
         email = invitation["email"]
 
         # 5. Create Supabase Auth account
-        response = Supabase_admin.auth.admin.create_user({
-            "email": email,
-            "password": data.password,
-            "email_confirm": True
-        })
+        try:
+            response = Supabase_admin.auth.admin.create_user({
+                "email": email,
+                "password": data.password,
+                "email_confirm": True
+            })
+        except AuthApiError as e:
+            if e.code == "email_exists" or "already" in e.message.lower():
+                raise HTTPException(
+                    status_code=409,
+                    detail="An account with this email already exists. Sign in instead."
+                )
+            if e.code == "weak_password":
+                raise HTTPException(status_code=400, detail=e.message)
+            raise
         if not response.user.id:
             raise HTTPException(status_code=400, detail="failed to create auth table for user")
 
@@ -89,10 +100,15 @@ async def sign_up_invited(data: InvitedSignupRequest):
                 detail="Error during creating user record."
             )
 
+        # Claims the invitation only if it is still pending, so a revoke that landed while the
+        # account was being created wins. Deleting the auth user cascades to the users row.
         request_to_mark = mark_as_accepted(token_hash=hashed_token)
-        if request_to_mark is None:
+        if not request_to_mark:
             Supabase_admin.auth.admin.delete_user(user_id)
-            raise HTTPException(status_code=400,detail="failed to mark the invtiation as accepted")
+            raise HTTPException(
+                status_code=400,
+                detail="This invitation is no longer valid. Ask your workspace administrator for a new one."
+            )
 
         return {
             "full_name": data.full_name,
@@ -174,7 +190,7 @@ def sign_up(data: SignUpRequest):
         # =========================================================
         # 1. Create Supabase Auth user
         # =========================================================
-        sign_up_request = Supabase_client.auth.sign_up({
+        sign_up_request = session_auth_client().sign_up({
             "email": data.email,
             "password": data.password,
         })
@@ -195,16 +211,26 @@ def sign_up(data: SignUpRequest):
         # =========================================================
         # 2. Create company + first admin
         # =========================================================
-        app_creation = create_app(
-            company_data=Company(
-                company_name=data.company_name,
-                namespace=data.namespace
-            ),
-            full_name=data.full_name,
-            email=data.email,
-            phone=data.phone,
-            user_supabase_id=user_id
-        )
+        try:
+            app_creation = create_app(
+                company_data=Company(
+                    company_name=data.company_name,
+                    namespace=data.namespace
+                ),
+                full_name=data.full_name,
+                email=data.email,
+                phone=data.phone,
+                user_supabase_id=user_id
+            )
+        except pg_errors.UniqueViolation as e:
+            # The database is the authority on uniqueness (case-insensitive since migration 004),
+            # which also settles two signups racing for the same namespace.
+            if e.diag.constraint_name in _NAMESPACE_CONSTRAINTS:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Namespace already exists. Choose another one."
+                )
+            raise
 
         company_id = app_creation["company_id"]
 
@@ -251,23 +277,7 @@ def sign_up(data: SignUpRequest):
         # Rollback expected errors
         # ---------------------------------------------------------
 
-        if company_id:
-            try:
-                delete_company(company_id)
-            except Exception:
-                logger.exception(
-                    "Failed to rollback company: %s",
-                    company_id
-                )
-
-        if user_id:
-            try:
-                Supabase_admin.auth.admin.delete_user(user_id)
-            except Exception:
-                logger.exception(
-                    "Failed to rollback Auth user: %s",
-                    user_id
-                )
+        _rollback_signup(user_id, company_id, namespace_created)
 
         raise
 
@@ -283,23 +293,7 @@ def sign_up(data: SignUpRequest):
             data.namespace
         )
 
-        if company_id:
-            try:
-                delete_company(company_id)
-            except Exception:
-                logger.exception(
-                    "Failed to rollback company: %s",
-                    company_id
-                )
-
-        if user_id:
-            try:
-                Supabase_admin.auth.admin.delete_user(user_id)
-            except Exception:
-                logger.exception(
-                    "Failed to rollback Auth user: %s",
-                    user_id
-                )
+        _rollback_signup(user_id, company_id, namespace_created)
 
         raise HTTPException(
             status_code=500,
@@ -307,12 +301,18 @@ def sign_up(data: SignUpRequest):
         )
 
 @auth_router.post("/logout")
-async def sign_out(
+def sign_out(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
     current_user=Depends(get_current_user)
 ):
     try:
-
-        Supabase_client.auth.sign_out()
+        # Revoke the caller's own session, identified by the token they sent. The shared client's
+        # sign_out() would act on whichever session it last stored, which is another user's.
+        try:
+            Supabase_client.auth.admin.sign_out(credentials.credentials, "global")
+        except AuthApiError as e:
+            # The session is already gone (expired or revoked elsewhere): logging out is done.
+            logger.info("Logout for %s: session already ended (%s)", current_user.id, e.code)
 
         return {
             "success": True,
@@ -330,10 +330,10 @@ async def sign_out(
 
 
 @auth_router.post("/refresh_token")
-async def refresh_token(data: RefreshTokenRequest):
+def refresh_token(data: RefreshTokenRequest):
     refresh_token = data.refresh_token
     try:
-        response = Supabase_client.auth.refresh_session(
+        response = session_auth_client().refresh_session(
             refresh_token=refresh_token
         )
 
@@ -353,10 +353,10 @@ async def refresh_token(data: RefreshTokenRequest):
         )
 
 @auth_router.get("/test-current-user")
-async def test_current_user(
+def test_current_user(
     current_user=Depends(require_admin)
 ):
-    user_information = get_user_by_id(current_user.id)
+    user_information = caller_profile(current_user, get_user_by_id)
     return {
         "current_user": user_information
     }
@@ -364,7 +364,7 @@ async def test_current_user(
 
 
 @auth_router.post("/admin/invite",response_model=SignUpInvitationResponse)
-async def create_invitation(
+def create_invitation(
     data:SignUpInvitationRequest,
     current_user=Depends(require_admin)
 ):
@@ -374,7 +374,7 @@ async def create_invitation(
         phone = data.phone
 
 
-        requested_info = get_user_by_id(current_user.id)
+        requested_info = caller_profile(current_user, get_user_by_id)
         if requested_info is None:
             raise HTTPException(status_code=404,detail="User not found.")
         company_name = get_company_by_id(requested_info["company_id"])
@@ -382,13 +382,13 @@ async def create_invitation(
             raise HTTPException(status_code=404,detail="Company not found.")
         company_name = company_name["company_name"]
 
-        check_email_invited = check_invitation_accepted(email=email)
+        check_email_invited = check_invitation_accepted(email=email, company_id=requested_info["company_id"])
         if check_email_invited == True:
             raise HTTPException(detail="Email exists and invitation was accepted",status_code=400)
         elif check_email_invited == False:
             raise HTTPException(detail="Email exists and invitation was not accepted",status_code=400)
 
-        response= create_invite_from_admin(
+        invite = create_invite_from_admin(
             email,role,phone,company_name=company_name,
             company_id=requested_info["company_id"],
             admin_id=requested_info["user_id"]
@@ -399,7 +399,8 @@ async def create_invitation(
                 "data":{
                     "email":email,
                     "role":role,
-                }
+                },
+                **invite,
             }
     except HTTPException:
         raise
@@ -413,5 +414,5 @@ async def create_invitation(
 
 
 @auth_router.get("/company/invite/validate")
-async def validate_invite(token:str):
-    return await validate_invitation(token)
+def validate_invite(token:str):
+    return validate_invitation(token)

@@ -1,3 +1,4 @@
+from app.auth.user_auth import caller_profile
 from .route_services import HTTPException,APIRouter
 from .route_services import get_current_user,Depends
 
@@ -11,6 +12,7 @@ from ..database.crud.users_crud import get_user_by_id, admin_update_employee, em
 from ..features.invitation.routes import create_invite_from_admin, validate_invitation
 from ..models.pydantic_classes.users_pydantic import UpdateEmployeeByAdminRequest, \
     UpdateEmployeeByAdminResponse, SendInvitationToEmployee, UpdateEmployeeByEmployeeRequest
+from ..models.pydantic_classes.roles import UserRole
 import logging
 users_route = APIRouter(tags=['users'])
 logger = logging.getLogger(__name__)
@@ -18,7 +20,7 @@ logger = logging.getLogger(__name__)
 @users_route.post('/company/users/me')
 def active_user(current_user=Depends(get_current_user)):
     try:
-        return get_user_by_id(current_user.id)
+        return caller_profile(current_user, get_user_by_id)
 
     except HTTPException:
         raise
@@ -36,15 +38,23 @@ def delete_user(
     current_user=Depends(require_admin)
 ):
     try:
-        check_user_valid = check_user_exists(user_id)
+        # The company always comes from the signed-in admin's own record, never from the request.
+        requester = caller_profile(current_user, get_user_by_id)
+        if requester is None:
+            raise HTTPException(status_code=404, detail="User not found")
 
-        if not check_user_valid:
+        if str(user_id) == str(requester["user_id"]):
+            raise HTTPException(status_code=400, detail="You can't remove your own account.")
+
+        # A user in another company gets the same 404 as one that doesn't exist.
+        target = get_user_by_id(user_id)
+        if target is None or str(target["company_id"]) != str(requester["company_id"]):
             raise HTTPException(
                 status_code=404,
                 detail="User not found"
             )
 
-        return delete_user_by_id(user_id = user_id)
+        return delete_user_by_id(user_id=user_id, company_id=requester["company_id"])
 
 
     except HTTPException:
@@ -60,7 +70,7 @@ def delete_user(
 
 #Works Good
 @users_route.patch('/company/users/{user_id}/{role}')
-async def update_role(user_id:str,role:str,current_user = Depends(require_admin)):
+def update_role(user_id:str,role:UserRole,current_user = Depends(require_admin)):
     try:
         # returns True OR False
         check_user_valid = check_user_exists(user_id)
@@ -68,31 +78,25 @@ async def update_role(user_id:str,role:str,current_user = Depends(require_admin)
             not check_user_valid
         ):
             raise HTTPException(status_code=404,detail='User not found')
-        requested_info = get_user_by_id(current_user.id)
+        requested_info = caller_profile(current_user, get_user_by_id)
         requested_company = requested_info["company_id"]
         response = change_role(user_id, company_id=requested_company, role=role)
         if response is False:
             raise HTTPException(status_code=403,detail='Failed to Update the User Role')
         return {"message":"User Role Updated Successfully"}
-    except HTTPException as e:
-        raise HTTPException(status_code=500, detail="error occured as {}".format(e))
+    except HTTPException:
+        raise
 #Done
 @users_route.post("/company/users/invite_user")
-async def invite_user(
+def invite_user(
     data:SendInvitationToEmployee,
     current_user=Depends(require_admin)
 ):
     try:
         email = data.email
-        # Check if an active invitation already exists
-        if check_invitation_accepted(email):
-            raise HTTPException(
-                status_code=409,
-                detail="An active invitation already exists for this email nor Didnt accpeted."
-            )
 
         # Get current user's information
-        requested_information = get_user_by_id(current_user.id)
+        requested_information = caller_profile(current_user, get_user_by_id)
 
         if not requested_information or requested_information is None:
             raise HTTPException(
@@ -101,6 +105,13 @@ async def invite_user(
             )
 
         company_id = requested_information["company_id"]
+
+        # Refuse when this company's newest invitation for the email was already accepted
+        if check_invitation_accepted(email, company_id=company_id):
+            raise HTTPException(
+                status_code=409,
+                detail="An active invitation already exists for this email nor Didnt accpeted."
+            )
 
         # Get company information
         requested_company = get_company_by_id(company_id)
@@ -114,7 +125,7 @@ async def invite_user(
         company_name = requested_company["company_name"]
 
         # Create invitation
-        invite_request = create_invite_from_admin(
+        invite = create_invite_from_admin(
             email,
             data.role,
             data.phone,
@@ -123,7 +134,7 @@ async def invite_user(
             admin_id=requested_information["user_id"],
         )
 
-        return invite_request
+        return {"success": True, "data": {"email": email, "role": data.role}, **invite}
 
     except HTTPException:
         raise
@@ -140,7 +151,7 @@ async def invite_user(
 
 #Works Good
 @users_route.patch("/admin/employee/{employee_id}")
-async def update_employee_by_admin(
+def update_employee_by_admin(
     employee_id: str,
     data: UpdateEmployeeByAdminRequest,
     current_user=Depends(require_admin)
@@ -149,7 +160,7 @@ async def update_employee_by_admin(
     check_user = check_user_exists(employee_id)
     if not check_user:
         raise HTTPException(status_code=404,detail='Employee not found')
-    requested_info = get_user_by_id(current_user.id)
+    requested_info = caller_profile(current_user, get_user_by_id)
     company_id = requested_info["company_id"]
 
     request = admin_update_employee(
@@ -170,12 +181,12 @@ async def update_employee_by_admin(
     }
 #Works Good
 @users_route.patch("/employee/{employee_id}")
-async def update_employee_by_employee(
+def update_employee_by_employee(
     data:UpdateEmployeeByEmployeeRequest,
     current_user=Depends(get_current_user)
 ):
     try:
-        requested_info = get_user_by_id(current_user.id)
+        requested_info = caller_profile(current_user, get_user_by_id)
 
         if not requested_info or requested_info is None:
             raise HTTPException(

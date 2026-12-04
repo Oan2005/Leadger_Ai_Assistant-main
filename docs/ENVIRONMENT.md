@@ -6,6 +6,21 @@ variables in your shell/deployment environment before running the app.
 | Variable | Required | Description |
 |---|---|---|
 | `PINECONE_API_KEY` | **Yes** | API key for the Pinecone project hosting the `"hr"` index. Read by `app/vector_database/pinecone_client.py`. **This did not exist in the original project** — the key was previously hardcoded in source. See `docs/SECURITY_NOTE.md`. |
+| `SMTP_HOST` | No | SMTP server for invitation emails. Default `smtp.gmail.com`. |
+| `SMTP_PORT` | No | `587` (STARTTLS, default) or `465` (SSL). |
+| `SMTP_USER` | For email | Mailbox login, e.g. `you@gmail.com`. If unset, no email is sent and the admin copies the invite link from the dialog instead. |
+| `SMTP_PASSWORD` | For email | For Gmail, a 16-character [app password](https://myaccount.google.com/apppasswords) (requires 2-Step Verification), not your normal password. |
+| `SMTP_FROM` | No | Sender address. Defaults to `SMTP_USER`; Gmail only allows your own address or a verified alias. |
+| `APP_BASE_URL` | No | Public URL of the frontend, used to build invite links. Default `https://numeric-oven-suitcase.ngrok-free.dev`. |
+| `LLM_CACHE_ENABLED` | No | `false` turns the chat answer cache off. Default on. Needs the table from `app/database/migrations/001_llm_response_cache.sql`; without it chat still works and the cache just misses. |
+| `LLM_CACHE_SEMANTIC` | No | `false` keeps only exact-question hits. Default on. |
+| `LLM_CACHE_TTL_HOURS` | No | How long a cached answer may be reused. Default `168` (7 days). |
+
+Using Resend's SMTP instead of Gmail: `SMTP_HOST=smtp.resend.com`, `SMTP_PORT=465`,
+`SMTP_USER=resend` (the literal word), `SMTP_PASSWORD=<API key>`, and `SMTP_FROM` on a
+domain verified in Resend. Until a domain is verified, Resend only delivers to the
+account owner's own address. The server logs a warning at startup when these
+settings can't work together.
 
 ## Not environment-configurable (unchanged from original)
 

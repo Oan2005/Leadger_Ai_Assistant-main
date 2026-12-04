@@ -5,8 +5,13 @@ Admin document routes.
 Admin-only endpoints for ingesting, archiving, and unarchiving
 company documents in the knowledge base.
 """
+from app.auth.user_auth import caller_profile
+import asyncio
+import functools
+import logging
 import os.path
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .route_services import APIRouter, UploadFile, File, Depends, HTTPException
@@ -23,8 +28,21 @@ from .route_services import get_namespace_by_company_id
 from .route_services import get_user_by_id, require_admin
 from ..RAG.vector_database.pincecone_operations import delete_chunks, status_documents
 from ..database.crud.company_crud import can_add_to_namespace
+from ..RAG.response_cache import invalidate_document
 
 admin_router = APIRouter(tags=["admin-documents"])
+logger = logging.getLogger(__name__)
+
+
+def _discard_vectors(document_id: str, namespace: str) -> bool:
+    """Best-effort removal of a failed upload's chunks. Returns False (and logs the document ID
+    for manual cleanup) when Pinecone can't be reached."""
+    try:
+        delete_chunks(document_id, namespace)
+        return True
+    except Exception:
+        logger.exception("Could not remove the chunks of failed upload %s in namespace %s", document_id, namespace)
+        return False
 
 
 #works good
@@ -93,6 +111,13 @@ admin_router = APIRouter(tags=["admin-documents"])
 #
 #     return {"message": insertion_request}
 #new endpoint
+# Uploads run here, one at a time, never on the event loop or in the request threadpool. Docling
+# parsing and embedding a document took ~9 s of CPU for a 24 KB .docx and froze every other request
+# (even GET /) while it ran. A single worker also isolates the shared Docling converter and the
+# chunker's tokenizer, which are not documented as safe for concurrent use.
+_INGEST_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ingest")
+
+
 @admin_router.post("/upload")
 async def upload_documents(
     file: UploadFile = File(...),
@@ -101,13 +126,22 @@ async def upload_documents(
     """
     Upload and ingest a document into the company's vector database.
     """
+    contents = await file.read()
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(
+        _INGEST_EXECUTOR, functools.partial(_ingest_upload, file.filename, contents, current_user)
+    )
+
+
+def _ingest_upload(filename, contents: bytes, current_user):
+    """The whole upload pipeline (blocking: database, Docling, embedding, Pinecone)."""
 
     try:
         # --------------------------------------------------
         # 1. Validate file
         # --------------------------------------------------
 
-        if not file.filename:
+        if not filename:
             raise HTTPException(
                 status_code=400,
                 detail="No file was provided."
@@ -117,7 +151,7 @@ async def upload_documents(
         # 2. Get user/company information
         # --------------------------------------------------
 
-        requested_info = get_user_by_id(current_user.id)
+        requested_info = caller_profile(current_user, get_user_by_id)
 
         if not requested_info or requested_info is None:
             raise HTTPException(
@@ -152,8 +186,6 @@ async def upload_documents(
         # 4. Read file
         # --------------------------------------------------
 
-        contents = await file.read()
-
         if not contents:
             raise HTTPException(
                 status_code=400,
@@ -164,7 +196,7 @@ async def upload_documents(
         # 5. Save temporarily
         # --------------------------------------------------
 
-        safe_filename = Path(file.filename).name
+        safe_filename = Path(filename).name
 
         with tempfile.TemporaryDirectory() as temp_dir:
 
@@ -247,8 +279,13 @@ async def upload_documents(
                     status_code=503,
                     detail="Embedding service is currently unavailable."
                 )
+            # embedd_chunks() returns a placeholder {} first; only the rest are real chunks.
+            chunk_vectors = embedd_docs[1:]
+            chunk_count = len(chunk_vectors)
+            doc_id = parse_docs["document_id"]
+
             #check if the Admin Or hr has free space to load their documents into Namespace
-            if can_add_to_namespace(company_id=company_id,vectors_numbers=len(embedd_docs)) is False:
+            if can_add_to_namespace(company_id=company_id,vectors_numbers=chunk_count) is False:
                 raise HTTPException(status_code=413,
                                     detail="Your Reached The maximum Limit of the storage.upgrade for scalable space"
                                     )
@@ -260,12 +297,14 @@ async def upload_documents(
 
             try:
                 result = insert_chunks(
-                    embedd_docs[1:],
+                    chunk_vectors,
                     namespace_name=company_namespace
                 )
 
             except Exception as e:
                 print(f"Pinecone insertion error: {e}")
+                # Some batches may have landed; remove them so no half-stored document is retrieved.
+                _discard_vectors(doc_id, company_namespace)
 
                 raise HTTPException(
                     status_code=503,
@@ -277,8 +316,6 @@ async def upload_documents(
             # --------------------------------------------------
 
             try:
-                doc_id = parse_docs["document_id"]
-
                 doc = documents(
                     document_id=doc_id,
                     company_id=company_id,
@@ -287,27 +324,29 @@ async def upload_documents(
                     version=1,
                     status="ready",
                     pinecone_namespace=company_namespace,
-                    total_chunks=len(embedd_docs),
+                    total_chunks=chunk_count,
                 )
 
                 insertion_request = create_documents(
                     data=doc
                 )
-                if insertion_request == False:
-                    raise HTTPException(status_code=503,detail="Unable to insert documents.")
+                record_created = bool(insertion_request) and insertion_request.get("success") is True
 
             except Exception as e:
                 print(f"Document database error: {e}")
+                record_created = False
 
+            if not record_created:
+                # Without a record the chunks would still answer questions, yet no admin could see,
+                # archive or delete them. Remove them, so a failed upload leaves nothing behind.
+                if _discard_vectors(doc_id, company_namespace):
+                    raise HTTPException(
+                        status_code=500,
+                        detail="The document record could not be created, so the upload was rolled back. Please try again."
+                    )
                 raise HTTPException(
                     status_code=500,
                     detail="Document vectors were stored, but the document record could not be created."
-                )
-
-            if not insertion_request.get("success"):
-                raise HTTPException(
-                    status_code=500,
-                    detail="Failed to create document record."
                 )
 
         # --------------------------------------------------
@@ -319,7 +358,7 @@ async def upload_documents(
             "message": "Document uploaded successfully.",
             "document_id": doc_id,
             "filename": safe_filename,
-            "total_chunks": len(embedd_docs)
+            "total_chunks": chunk_count
         }
 
     except HTTPException:
@@ -339,13 +378,13 @@ async def upload_documents(
 
 #works good
 @admin_router.post("/archive/{document_id}")
-async def archive_documents(
+def archive_documents(
     document_id: str,
     current_user=Depends(require_admin)
 ):
     try:
         # Get user/company information
-        requested_info = get_user_by_id(current_user.id)
+        requested_info = caller_profile(current_user, get_user_by_id)
 
         if not requested_info or requested_info is None:
             raise HTTPException(
@@ -428,6 +467,8 @@ async def archive_documents(
                 )
             )
 
+        invalidate_document(company_id, document_id)
+
         return {
             "status": True,
             "message": "Document archived successfully.",
@@ -444,7 +485,7 @@ async def archive_documents(
             detail="An unexpected error occurred while archiving the document."
         )
 @admin_router.post("/unarchive/{document_id}")
-async def unarchive_documents(
+def unarchive_documents(
     document_id: str,
     current_user=Depends(require_admin)
 ):
@@ -463,7 +504,7 @@ async def unarchive_documents(
         # 2. Get user/company information
         # -----------------------------------
 
-        requested_info = get_user_by_id(current_user.id)
+        requested_info = caller_profile(current_user, get_user_by_id)
 
         if requested_info is None or not requested_info:
             raise HTTPException(
@@ -596,12 +637,12 @@ async def unarchive_documents(
 
 
 @admin_router.post("/delete/{document_id}")
-async def delete_documents(
+def delete_documents(
     document_id: str,
     current_user=Depends(require_admin)
 ):
     try:
-        requested_info = get_user_by_id(current_user.id)
+        requested_info = caller_profile(current_user, get_user_by_id)
 
         if not requested_info or requested_info is None:
             raise HTTPException(
@@ -644,6 +685,7 @@ async def delete_documents(
         )
         if delete_docs is False:
             raise HTTPException(status_code=404,detail="Document is Not Found")
+        invalidate_document(company_id, document_id)
 
         return {
             "status": True,

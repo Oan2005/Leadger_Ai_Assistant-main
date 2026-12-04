@@ -1,24 +1,34 @@
-import uuid
+from app.auth.user_auth import AuthenticatedUser, caller_profile
+from app.auth.token_verifier import verifies_locally
+import json
 import logging
-from concurrent.futures import ThreadPoolExecutor
+import os
+import time
+import uuid
+from concurrent.futures import Future, ThreadPoolExecutor
+
+from fastapi.responses import StreamingResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .route_services import HTTPException
 from .route_services import get_current_user
 from .route_services import APIRouter, Depends
-from ..RAG.vector_database.llm_response.LLM import LLM_response
-from ..RAG.vector_database.query import pinecone_query
+from ..RAG import response_cache
+from ..RAG.embedding.embedding_model import EMBEDDING_MODEL_NAME, encoder_model
+from ..RAG.vector_database import query as retrieval
+from ..RAG.vector_database.llm_response.LLM import (
+    GENERATION_FINGERPRINT, LLM_response, LLM_response_stream, MalformedLLMResponse, parse_llm_answer,
+)
 from ..analysis.conversation_analysis import analysis_process
 from ..database.crud.company_crud import get_namespace_by_company_id
 from ..database.crud.conversation_crud import create_conversation
 from ..database.crud.conversation_document_crud import create_documents_from_pinecone
 from ..database.crud.users_crud import get_user_by_id
-from .route_services import time
-from .route_services import json
 
 logger = logging.getLogger(__name__)
 
 # Single shared thread pool — avoids spawning a thread per request while
-# keeping analysis off the hot path.
+# keeping persistence and analysis off the hot path.
 _analysis_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="analysis")
 
 _NO_DOCS_ANSWER = (
@@ -26,120 +36,254 @@ _NO_DOCS_ANSWER = (
     "to answer your question. Please contact the HR department directly for further assistance."
 )
 _NO_DOCS_CONFIDENCE = 0.0
+_STREAM_ERROR = "Something went wrong while preparing an answer. Please try again."
+_UNREADABLE_ANSWER = "The assistant couldn't produce a readable answer. Please try again."
+_TOP_K = 5
+
+# Question embeddings (O5). Bounded: beyond ~4 concurrent encodes the model gains no throughput
+# (measured 20.6/s with 4 threads, 23.6/s with 8) and each call only gets slower.
+_EMBEDDING_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="embed")
+_PREFETCH_EMBEDDING = os.getenv("CHAT_PREFETCH_EMBEDDING", "true").strip().lower() != "false"
+_optional_bearer = HTTPBearer(auto_error=False)
+
+_CACHE_GENERATION_FP = response_cache.fingerprint(
+    GENERATION_FINGERPRINT,
+    {"top_k": _TOP_K, "min_score": retrieval._MIN_SCORE, "embedding_model": EMBEDDING_MODEL_NAME},
+)
 
 employee_router = APIRouter(tags=["chat"])
 
 
-@employee_router.post("/employee/question")
-async def employee_chat(
-    question: str,
-    session_id: str | None = None,
-    current_user=Depends(get_current_user)
-):
-    session_id = session_id or str(uuid.uuid4())
+def _caller_namespace(current_user, company_id):
+    """The caller's company namespace: from this request's auth context (read in the same query
+    as the session, joined on the caller's own company), else looked up by company."""
+    if isinstance(current_user, AuthenticatedUser):
+        return current_user.namespace
+    result = get_namespace_by_company_id(company_id)
+    return result["namespace"] if result and result.get("success") else None
 
-    # --- 1. Resolve user & company info ---
-    requested_info = get_user_by_id(current_user.id)
+
+def _embedding_text(question: str) -> str:
+    # Embedding the normalized text makes "Leave days?" and "leave days" retrieve identical chunks,
+    # so they can share a cached answer.
+    return response_cache.normalize_question(question) or question
+
+
+def start_question_embedding(
+    question: str,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_optional_bearer),
+) -> Future | None:
+    """Starts embedding the question while get_current_user checks the session in the database;
+    the two are independent. Declared before current_user, so FastAPI runs it first.
+
+    Only for a token whose signature, issuer, audience and expiry check out locally: a request
+    with a forged or expired token never costs an embedding, and a token that needs Supabase's
+    remote check isn't prefetched (that check would otherwise run twice). Authorization is still
+    decided by get_current_user alone; this never grants anything."""
+    if not _PREFETCH_EMBEDDING or credentials is None or not verifies_locally(credentials.credentials):
+        return None
+    return _EMBEDDING_EXECUTOR.submit(encoder_model.encode, _embedding_text(question))
+
+
+def _retrieve(question: str, current_user, question_vector: Future | None = None):
+    """Resolve the company from the signed-in user (never from the request) and retrieve context."""
+    requested_info = caller_profile(current_user, get_user_by_id)
     if not requested_info:
         raise HTTPException(status_code=404, detail="User not found")
 
     company_id = requested_info["company_id"]
-    user_id = requested_info["user_id"]
-
-    namespace_result = get_namespace_by_company_id(company_id)
-    if not namespace_result.get("success"):
+    namespace = _caller_namespace(current_user, company_id)
+    if not namespace:
         raise HTTPException(status_code=404, detail="Company not found")
 
-    company_namespace = str(namespace_result["namespace"]).lower()
-
-    # --- 2. Retrieve relevant documents ---
-    pinecone_documents = pinecone_query(
+    namespace = str(namespace).lower()
+    if question_vector is not None:
+        vector = question_vector.result()
+    else:
+        vector = encoder_model.encode(_embedding_text(question))
+    docs = retrieval.pinecone_query(
         employee_question=question,
-        top_k=5,
-        employee_namespace=company_namespace,
+        top_k=_TOP_K,
+        employee_namespace=namespace,
+        query_vector=vector,
     )
+    # Every role in a company searches the same namespace, so the namespace is the access scope.
+    cache_request = response_cache.prepare(
+        company_id=company_id,
+        access_scope=f"namespace:{namespace}",
+        question=question,
+        embedding=vector,
+        docs=docs,
+        generation_fp=_CACHE_GENERATION_FP,
+    )
+    return company_id, requested_info["user_id"], docs, cache_request
 
-    # --- 3. Handle no-document case without calling the LLM ---
-    if not pinecone_documents:
+
+def _persist_and_analyse(
+    company_id: str,
+    session_id: str,
+    user_id: str,
+    question: str,
+    answer: str,
+    confidence: float,
+    response_time_ms: float,
+    usage,
+    docs: list[dict],
+    cached: bool = False,
+) -> None:
+    try:
         insert_request = create_conversation(
             company_id=company_id,
             session_id=session_id,
             user_id=user_id,
             question=question,
-            answer=_NO_DOCS_ANSWER,
-            response_time_ms=0.0,
-            confidence=_NO_DOCS_CONFIDENCE,
-            prompt_tokens=0,
-            completion_tokens=0,
-            cached=False,
+            answer=answer,
+            response_time_ms=response_time_ms,
+            confidence=confidence,
+            prompt_tokens=getattr(usage, "prompt_tokens", 0) or 0,
+            completion_tokens=getattr(usage, "completion_tokens", 0) or 0,
+            cached=cached,
         )
-        if insert_request is False or not insert_request.get("success"):
-            logger.error("Failed to persist no-docs conversation")
-        elif insert_request.get("conversation_id"):
-            _analysis_pool.submit(
-                analysis_process,
-                insert_request["conversation_id"],
-                question,
-                _NO_DOCS_ANSWER,
-                _NO_DOCS_CONFIDENCE,
-            )
+    except Exception:
+        logger.exception("Failed to persist conversation for session %s", session_id)
+        return
+    if not insert_request or not insert_request.get("success"):
+        logger.error("Failed to persist conversation for session %s", session_id)
+        return
 
-        return {
-            "answer": _NO_DOCS_ANSWER,
-            "confidence": _NO_DOCS_CONFIDENCE,
-            "session_id": session_id,
-        }
+    conversation_id = insert_request["conversation_id"]
+    if docs:
+        try:
+            create_documents_from_pinecone(conversation_id=conversation_id, pinecone_documents=docs)
+        except Exception:
+            logger.exception("Failed to save conversation documents for %s", conversation_id)
+    try:
+        analysis_process(conversation_id, question=question, answer=answer, confidence=confidence)
+    except Exception:
+        logger.exception("Analysis failed for conversation %s", conversation_id)
 
-    # --- 4. Generate LLM answer ---
-    start_time = time.perf_counter()
-    chat_response = LLM_response(
-        employee_question=question,
-        docs=pinecone_documents,
+
+def _serve_from_cache(cache_request, company_id, session_id, user_id, question, docs, start_time):
+    hit = response_cache.lookup(cache_request) if cache_request else None
+    if hit is None:
+        return None
+    response_time_ms = round((time.perf_counter() - start_time) * 1000, 3)
+    _analysis_pool.submit(response_cache.record_hit, hit)
+    _analysis_pool.submit(
+        _persist_and_analyse, company_id, session_id, user_id, question,
+        hit.answer, hit.confidence, response_time_ms, None, docs, True,
     )
+    return hit
+
+
+def _sse(payload: dict) -> str:
+    return f"data: {json.dumps(payload)}\n\n"
+
+
+@employee_router.post("/employee/question")
+def employee_chat(
+    question: str,
+    session_id: str | None = None,
+    question_vector: Future | None = Depends(start_question_embedding),  # must precede current_user
+    current_user=Depends(get_current_user)
+):
+    session_id = session_id or str(uuid.uuid4())
+    company_id, user_id, docs, cache_request = _retrieve(question, current_user, question_vector)
+
+    if not docs:
+        _analysis_pool.submit(
+            _persist_and_analyse, company_id, session_id, user_id, question,
+            _NO_DOCS_ANSWER, _NO_DOCS_CONFIDENCE, 0.0, None, [],
+        )
+        return {"answer": _NO_DOCS_ANSWER, "confidence": _NO_DOCS_CONFIDENCE,
+                "session_id": session_id, "cached": False}
+
+    start_time = time.perf_counter()
+    hit = _serve_from_cache(cache_request, company_id, session_id, user_id, question, docs, start_time)
+    if hit:
+        return {"answer": hit.answer, "confidence": hit.confidence, "session_id": session_id, "cached": True}
+
+    chat_response = LLM_response(employee_question=question, docs=docs)
     response_time_ms = round((time.perf_counter() - start_time) * 1000, 3)
 
-    llm_response = json.loads(chat_response["response"])
+    try:
+        llm_response = parse_llm_answer(chat_response["response"])
+    except MalformedLLMResponse as e:
+        logger.warning("Unusable LLM reply for session %s (%s, model %s)", session_id, e, chat_response.get("model"))
+        raise HTTPException(status_code=502, detail=_UNREADABLE_ANSWER)
     answer = llm_response["answer"]
     confidence = llm_response["confidence"]
 
-    # --- 5. Persist conversation (blocking — needed for the conversation_id) ---
-    insert_request = create_conversation(
-        company_id=company_id,
-        session_id=session_id,
-        user_id=user_id,
-        question=question,
-        answer=answer,
-        response_time_ms=response_time_ms,
-        confidence=confidence,
-        prompt_tokens=chat_response["usage"].prompt_tokens,
-        completion_tokens=chat_response["usage"].completion_tokens,
-        cached=False,
+    _analysis_pool.submit(
+        _persist_and_analyse, company_id, session_id, user_id, question,
+        answer, confidence, response_time_ms, chat_response["usage"], docs,
     )
-    if insert_request is False or not insert_request.get("success"):
-        raise HTTPException(status_code=400, detail="Failed to create conversation")
+    if cache_request:
+        _analysis_pool.submit(
+            response_cache.store, cache_request, answer, confidence,
+            chat_response["usage"], chat_response["model"],
+        )
+    return {"answer": answer, "confidence": confidence, "session_id": session_id, "cached": False}
 
-    conversation_id = insert_request["conversation_id"]
 
-    # --- 6. Fire-and-forget: save retrieved docs + run analysis ---
-    def _post_chat(conv_id: str, docs: list, q: str, ans: str, conf: float) -> None:
+@employee_router.post("/employee/question/stream")
+def employee_chat_stream(
+    question: str,
+    session_id: str | None = None,
+    question_vector: Future | None = Depends(start_question_embedding),  # must precede current_user
+    current_user=Depends(get_current_user)
+):
+    """Server-Sent Events: `delta` events carry answer text as it is generated,
+    then a final `done` event (answer, confidence, session_id, cached) or an `error` event."""
+    session_id = session_id or str(uuid.uuid4())
+    company_id, user_id, docs, cache_request = _retrieve(question, current_user, question_vector)
+
+    def events():
+        if not docs:
+            _analysis_pool.submit(
+                _persist_and_analyse, company_id, session_id, user_id, question,
+                _NO_DOCS_ANSWER, _NO_DOCS_CONFIDENCE, 0.0, None, [],
+            )
+            yield _sse({"type": "delta", "text": _NO_DOCS_ANSWER})
+            yield _sse({"type": "done", "answer": _NO_DOCS_ANSWER, "confidence": _NO_DOCS_CONFIDENCE,
+                        "session_id": session_id, "cached": False})
+            return
+
+        start_time = time.perf_counter()
+        hit = _serve_from_cache(cache_request, company_id, session_id, user_id, question, docs, start_time)
+        if hit:
+            yield _sse({"type": "delta", "text": hit.answer})
+            yield _sse({"type": "done", "answer": hit.answer, "confidence": hit.confidence,
+                        "session_id": session_id, "cached": True})
+            return
+
+        result = None
         try:
-            create_documents_from_pinecone(conversation_id=conv_id, pinecone_documents=docs)
+            for kind, payload in LLM_response_stream(employee_question=question, docs=docs):
+                if kind == "delta":
+                    yield _sse({"type": "delta", "text": payload})
+                else:
+                    result = payload
         except Exception:
-            logger.exception("Failed to save conversation documents for %s", conv_id)
-        try:
-            analysis_process(conv_id, question=q, answer=ans, confidence=conf)
-        except Exception:
-            logger.exception("Analysis failed for conversation %s", conv_id)
+            logger.exception("Streaming answer failed for session %s", session_id)
+            yield _sse({"type": "error", "detail": _STREAM_ERROR})
+            return
+        response_time_ms = round((time.perf_counter() - start_time) * 1000, 3)
 
-    _analysis_pool.submit(_post_chat, conversation_id, pinecone_documents, question, answer, confidence)
+        _analysis_pool.submit(
+            _persist_and_analyse, company_id, session_id, user_id, question,
+            result["answer"], result["confidence"], response_time_ms, result["usage"], docs,
+        )
+        if cache_request:
+            _analysis_pool.submit(
+                response_cache.store, cache_request, result["answer"], result["confidence"],
+                result["usage"], result["model"],
+            )
+        yield _sse({"type": "done", "answer": result["answer"], "confidence": result["confidence"],
+                    "session_id": session_id, "cached": False})
 
-    return {
-        "answer": answer,
-        "confidence": confidence,
-        "session_id": session_id,
-    }
-
-
-
-
-
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

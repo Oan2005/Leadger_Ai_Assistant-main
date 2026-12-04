@@ -17,12 +17,11 @@ Output:
     - Answer text (str) extracted from the webhook's JSON response,
       or an error dict/None on failure (see each function's docstring).
 """
-import uuid
+import hashlib
+import json
+import math
+import re
 from app.RAG.vector_database.llm_response.LLM_client import client
-import time
-from openai import RateLimitError
-from openai import APITimeoutError
-from openai import APIConnectionError
 
 System_prompt = """
 You are an AI HR assistant for company employees.
@@ -152,10 +151,7 @@ Rules:
 """
 
 
-def LLM_response(
-    employee_question: str,
-    docs: list[dict]
-) -> dict:
+def _build_messages(employee_question: str, docs: list[dict]) -> list[dict]:
     context = "\n\n".join(
         f"Document {i + 1}:\n{doc['text']}"
         for i, doc in enumerate(docs)
@@ -177,7 +173,7 @@ Answer the employee's question using only the information
 supported by the retrieved HR documents.
 """
 
-    messages = [
+    return [
         {
             "role": "system",
             "content": System_prompt
@@ -188,7 +184,12 @@ supported by the retrieved HR documents.
         }
     ]
 
-    response = call_llm(messages)
+
+def LLM_response(
+    employee_question: str,
+    docs: list[dict]
+) -> dict:
+    response = call_llm(_build_messages(employee_question, docs))
 
     return {
         "response": response.choices[0].message.content,
@@ -197,57 +198,202 @@ supported by the retrieved HR documents.
     }
 
 
-def call_llm(messages):
+def LLM_response_stream(employee_question: str, docs: list[dict]):
+    """Yield ("delta", text) as the answer streams in, then one ("done", result) with the
+    parsed answer, confidence and token usage."""
+    stream = call_llm(
+        _build_messages(employee_question, docs),
+        stream=True,
+        stream_options={"include_usage": True},
+    )
+    extractor = _AnswerExtractor()
+    raw: list[str] = []
+    usage = None
+    model = None
+    try:
+        for chunk in stream:
+            model = chunk.model or model
+            if chunk.usage:
+                usage = chunk.usage
+            if not chunk.choices:
+                continue
+            piece = chunk.choices[0].delta.content
+            if not piece:
+                continue
+            raw.append(piece)
+            delta = extractor.feed(piece)
+            if delta:
+                yield "delta", delta
+    finally:
+        stream.close()
 
-    max_attempts = 3
+    parsed = parse_llm_answer("".join(raw))
+    yield "done", {
+        "answer": parsed["answer"],
+        "confidence": parsed["confidence"],
+        "usage": usage,
+        "model": model,
+    }
 
-    for attempt in range(max_attempts):
 
+_JSON_ESCAPES = {'"': '"', "\\": "\\", "/": "/", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
+
+
+class _AnswerExtractor:
+    """Decodes the "answer" string out of a JSON object that arrives in pieces."""
+
+    _KEY = re.compile(r'"answer"\s*:\s*"')
+
+    def __init__(self):
+        self._buf = ""
+        self._pos: int | None = None
+        self._finished = False
+
+    def feed(self, piece: str) -> str:
+        self._buf += piece
+        if self._finished:
+            return ""
+        if self._pos is None:
+            match = self._KEY.search(self._buf)
+            if not match:
+                return ""
+            self._pos = match.end()
+
+        buf, i, out = self._buf, self._pos, []
+        while i < len(buf):
+            ch = buf[i]
+            if ch == '"':
+                self._finished = True
+                break
+            if ch != "\\":
+                out.append(ch)
+                i += 1
+                continue
+            # Escape sequences can be split across pieces; stop and wait for the rest.
+            if i + 1 >= len(buf):
+                break
+            if buf[i + 1] != "u":
+                out.append(_JSON_ESCAPES.get(buf[i + 1], buf[i + 1]))
+                i += 2
+                continue
+            if i + 6 > len(buf):
+                break
+            code = int(buf[i + 2:i + 6], 16)
+            if 0xD800 <= code < 0xDC00:
+                if i + 12 > len(buf):
+                    break
+                low = int(buf[i + 8:i + 12], 16)
+                code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00)
+                i += 12
+            else:
+                i += 6
+            out.append(chr(code))
+        self._pos = i
+        return "".join(out)
+
+    @property
+    def finished(self) -> bool:
+        """True once the closing quote of the answer string has been seen."""
+        return self._finished
+
+
+class MalformedLLMResponse(ValueError):
+    """The model's reply has no usable answer (not JSON, truncated, or the wrong shape)."""
+
+
+_CODE_FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
+
+
+def _as_object(text: str):
+    try:
+        return json.loads(text)
+    except (TypeError, ValueError):
+        pass
+    # JSON wrapped in prose: take the outermost {...}.
+    start, end = text.find("{"), text.rfind("}")
+    if 0 <= start < end:
         try:
+            return json.loads(text[start:end + 1])
+        except ValueError:
+            pass
+    return None
 
-            response = client.chat.completions.create(
-                model="inclusionai/ling-3.0-flash",
 
-                messages=messages,
+def _confidence(value) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    if not math.isfinite(number):
+        return 0.0
+    return min(max(number, 0.0), 1.0)
 
-                extra_body={
-                    "models": [
-                        "inclusionai/ling-3.0-flash",
-                        "google/gemini-2.5-flash",
-                        "openai/gpt-5-mini"
-                    ],
-                    "reasoning": {
-                        "enabled": True
-                    }
-                },
 
-                response_format={
-                    "type": "json_object"
-                },
+def parse_llm_answer(raw) -> dict:
+    """Turn the model's reply into ``{"answer": str, "confidence": float in [0, 1]}``.
 
-                temperature=0.2,
-                max_tokens=1000
-            )
+    Accepts the JSON object the prompt asks for, also when it is wrapped in a code fence or
+    prose. When the JSON is cut off or broken after a complete "answer" string, that answer is
+    kept with confidence 0.0, so it is shown but never cached. Anything else raises
+    MalformedLLMResponse instead of surfacing a JSONDecodeError/KeyError as a 500."""
+    if not isinstance(raw, str) or not raw.strip():
+        raise MalformedLLMResponse("empty reply")
+    text = _CODE_FENCE.sub("", raw.strip()).strip()
 
-            return response
+    obj = _as_object(text)
+    if isinstance(obj, dict):
+        answer, confidence = obj.get("answer"), obj.get("confidence")
+    else:
+        extractor = _AnswerExtractor()
+        answer = extractor.feed(text)
+        if not extractor.finished:
+            raise MalformedLLMResponse("reply is not JSON and has no complete answer")
+        confidence = None
 
-        except (
-            RateLimitError,
-            APITimeoutError,
-            APIConnectionError
-        ) as e:
+    if not isinstance(answer, str) or not answer.strip():
+        raise MalformedLLMResponse("reply has no answer text")
+    return {"answer": answer, "confidence": _confidence(confidence)}
 
-            if attempt == max_attempts - 1:
-                raise
 
-            wait_time = 2 ** attempt
+_MODEL = "inclusionai/ling-3.0-flash"
+_EXTRA_BODY = {
+    "models": [
+        "inclusionai/ling-3.0-flash",
+        "google/gemini-2.5-flash",
+        "openai/gpt-5-mini"
+    ],
+    "reasoning": {
+        "enabled": True
+    }
+}
+_RESPONSE_FORMAT = {"type": "json_object"}
+_TEMPERATURE = 0.2
+_MAX_TOKENS = 1000
 
-            print(
-                f"LLM request failed. "
-                f"Retrying in {wait_time}s..."
-            )
+# Changes whenever the prompt template, model chain or sampling settings change, which
+# retires every cached answer produced under the old ones.
+GENERATION_FINGERPRINT = hashlib.sha256(json.dumps({
+    "model": _MODEL,
+    "extra_body": _EXTRA_BODY,
+    "response_format": _RESPONSE_FORMAT,
+    "temperature": _TEMPERATURE,
+    "max_tokens": _MAX_TOKENS,
+    "messages": _build_messages("{question}", [{"text": "{document}"}]),
+}, sort_keys=True).encode()).hexdigest()
 
-            time.sleep(wait_time)
+
+def call_llm(messages, **kwargs):
+    """One request. Retries and timeouts are configured once, on the client (LLM_client.py);
+    a loop here multiplied them."""
+    return client.chat.completions.create(
+        model=_MODEL,
+        messages=messages,
+        extra_body=_EXTRA_BODY,
+        response_format=_RESPONSE_FORMAT,
+        temperature=_TEMPERATURE,
+        max_tokens=_MAX_TOKENS,
+        **kwargs
+    )
 
 if __name__ == "__main__":
     print(

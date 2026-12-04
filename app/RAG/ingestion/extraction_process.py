@@ -14,7 +14,25 @@ Dependencies:
 """
 
 
+import threading
+
 from docling.document_converter import DocumentConverter
+
+# One converter for the process: building one loads Docling's pipelines and models, which the
+# previous code repeated for every upload. Docling doesn't document DocumentConverter as safe for
+# concurrent use, so the lock lets one conversion run at a time, whichever thread calls; uploads
+# also run on a single dedicated worker (Admin_document_operations._INGEST_EXECUTOR).
+_converter = None
+_converter_lock = threading.Lock()
+
+
+def _convert(file_path: str):
+    global _converter
+    with _converter_lock:
+        if _converter is None:
+            _converter = DocumentConverter()
+        return _converter.convert(file_path)
+
 
 def extract_to_objects(file_path: str):
     """
@@ -31,8 +49,7 @@ def extract_to_objects(file_path: str):
         Document | None: Extracted document object, or None if extraction fails.
     """
     try:
-        converter = DocumentConverter()
-        result = converter.convert(file_path)
+        result = _convert(file_path)
         pages = len(result.document.pages)
 
         return result.document

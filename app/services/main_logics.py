@@ -11,7 +11,7 @@ def get_user_role(user_id: str) -> str | None:
     Returns the role string, or ``None`` if the user is not found.
     """
     try:
-        with connect_to_database() as con:
+        with connect_to_database(autocommit=True) as con:  # one SELECT: no BEGIN/COMMIT round trips
             with con.cursor() as cur:
                 cur.execute(
                     "SELECT role FROM users WHERE user_id = %s;",

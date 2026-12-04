@@ -58,33 +58,35 @@ index = pc.Index("hr")
 #             namespace
 #         )
 #         raise
+def _namespace_names(response):
+    """Yield namespace names from ``index.list_namespaces()``, which returns a generator of pages
+    in the installed SDK (older SDKs returned one page). Reading ``.namespaces`` straight off the
+    generator found nothing, so the duplicate check below never matched."""
+    pages = [response] if hasattr(response, "namespaces") or isinstance(response, dict) else response
+    for page in pages:
+        items = page.get("namespaces", []) if isinstance(page, dict) else (getattr(page, "namespaces", None) or [])
+        for ns in items:
+            yield ns.get("name") if isinstance(ns, dict) else getattr(ns, "name", None)
+
+
+def namespace_exists(namespace: str) -> bool:
+    namespace = namespace.strip().lower()
+    return any(name == namespace for name in _namespace_names(index.list_namespaces(prefix=namespace)))
+
+
 def create_namespace(namespace: str):
-    namespace = namespace.lower()
+    """Create the company's namespace. Returns False when it already exists, so a new company
+    never shares (and reads) another company's vectors."""
+    namespace = namespace.strip().lower()
     try:
-        response = index.list_namespaces()
-
-        # Extract the list of namespaces safely whether it's an object or a dict
-        namespaces_list = getattr(response, "namespaces", []) if not isinstance(response, dict) else response.get(
-            "namespaces", [])
-
-        # Check if namespace already exists using attribute access (.name) or dictionary key ([ "name" ])
-        check = [
-            ns for ns in namespaces_list
-            if namespace == (ns.name if hasattr(ns, "name") else ns.get("name"))
-        ]
-
-        if len(check) > 0:
+        if namespace_exists(namespace):
             return False
-
-        request = index.create_namespace(name=namespace)
-
-        # Handle response check safely
-        req_name = request.name if hasattr(request, "name") else request.get("name")
-        if req_name == namespace:
-            return True
-
+        index.create_namespace(name=namespace)
         return True
     except Exception as e:
+        # Another signup created it between the check and the create.
+        if getattr(e, "status", None) == 409:
+            return False
         raise Exception(f"error occured during namespace creation as {e}")
 
 

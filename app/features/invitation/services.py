@@ -1,5 +1,4 @@
 import os
-import resend
 from dotenv import load_dotenv
 from datetime import datetime,timezone,timedelta
 import secrets,hashlib

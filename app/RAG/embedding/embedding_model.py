@@ -26,7 +26,8 @@ Output:
 from sentence_transformers import SentenceTransformer
 from transformers import logging
 logging.set_verbosity_error()
-encoder_model = SentenceTransformer("BAAI/bge-base-en-v1.5")
+EMBEDDING_MODEL_NAME = "BAAI/bge-base-en-v1.5"
+encoder_model = SentenceTransformer(EMBEDDING_MODEL_NAME)
 
 
 def embedd_chunks(chunks: list):

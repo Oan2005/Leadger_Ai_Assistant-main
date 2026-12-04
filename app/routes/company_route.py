@@ -1,3 +1,4 @@
+from app.auth.user_auth import caller_profile
 from .route_services import HTTPException,APIRouter
 from .route_services import Depends
 from .route_services import delete_company,get_users_by_company_id
@@ -10,9 +11,9 @@ company_route = APIRouter(tags=['company'])
 
 #DONE
 @company_route.delete("/delete_company")
-async def delete_all_company(current_user = Depends(require_admin)):
+def delete_all_company(current_user = Depends(require_admin)):
     try:
-        user_information = get_user_by_id(current_user.id)
+        user_information = caller_profile(current_user, get_user_by_id)
         if (
             not user_information or  user_information is None
         ):
@@ -30,8 +31,8 @@ async def delete_all_company(current_user = Depends(require_admin)):
         return e
 
 @company_route.get("/company/users")
-async def get_company_users(current_user = Depends(require_admin)):
-    requested_person = get_user_by_id(current_user.id)
+def get_company_users(current_user = Depends(require_admin)):
+    requested_person = caller_profile(current_user, get_user_by_id)
 
     if requested_person is None:
         raise HTTPException(status_code=404, detail="User not found")
@@ -45,9 +46,9 @@ async def get_company_users(current_user = Depends(require_admin)):
 
 #DONE
 @company_route.get("/company/company_id")
-async def get_namespace(current_user = Depends(require_admin)):
+def get_namespace(current_user = Depends(require_admin)):
     try:
-        requested_person = get_user_by_id(current_user.id)
+        requested_person = caller_profile(current_user, get_user_by_id)
         if requested_person is None:
             raise HTTPException(status_code=404, detail="User not found")
 
@@ -64,8 +65,8 @@ async def get_namespace(current_user = Depends(require_admin)):
 
 #DONE
 @company_route.patch("/company/company_id/{new_name}")
-async def change_company_name(new_name:str,current_user = Depends(require_admin)):
-    requested_person = get_user_by_id(current_user.id)
+def change_company_name(new_name:str,current_user = Depends(require_admin)):
+    requested_person = caller_profile(current_user, get_user_by_id)
     if requested_person is None:
         raise HTTPException(status_code=404, detail="User not found")
     if check_company_existence(requested_person["company_id"]) is False:

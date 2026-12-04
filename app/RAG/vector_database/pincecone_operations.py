@@ -89,18 +89,36 @@ def status_documents(document_id: str, namespace_name: str):
             status_code=500,
             detail="An unexpected error occurred while retrieving document status."
         )
+# Pinecone caps each upsert request by vector count and payload size (2 MB). Without batch_size the
+# SDK sends every chunk of a document in one request, so large documents failed to upload.
+UPSERT_BATCH_SIZE = 100
+
+
 def insert_chunks(embedded_chunks, namespace_name: str):
 
     namespace_name = namespace_name.lower()
 
     response = index.upsert(
         vectors=embedded_chunks,
-        namespace=namespace_name
+        namespace=namespace_name,
+        batch_size=UPSERT_BATCH_SIZE,
+        show_progress=False,
     )
 
-    print(f"✅ Upserted: {response}")
-
     return {"upserted_count": getattr(response, "upserted_count", len(embedded_chunks))}
+
+
+def _set_document_status(document_id: str, namespace_name: str, status: str) -> int:
+    """Set ``status`` on every chunk of a document in one request; returns how many matched.
+
+    The old fetch_by_metadata loop only read the first page of chunks, so long documents were
+    left partly archived (and kept informing answers), and it sent one update per chunk."""
+    response = index.update(
+        filter={"document_id": {"$eq": document_id}},
+        set_metadata={"status": status},
+        namespace=namespace_name,
+    )
+    return response.matched_records or 0
 def delete_chunks(document_id, namespace_name):
     try:
         response = index.delete(
@@ -121,25 +139,7 @@ def delete_chunks(document_id, namespace_name):
         raise e
 def archive_chunks(document_id, namespace_name):
     try:
-        fetched_data = index.fetch_by_metadata(
-            filter={
-                "document_id": {"$eq": document_id}
-            },
-            namespace = namespace_name
-        )
-
-        archived_count = 0
-
-        for record_key,values in fetched_data.vectors.items():
-            index.update(
-                id=record_key,
-                set_metadata={
-                    "status": "archived"
-                },
-                namespace = namespace_name
-            )
-
-            archived_count += 1
+        archived_count = _set_document_status(document_id, namespace_name, "archived")
 
         return {
             "status": "success",
@@ -168,50 +168,10 @@ def unarchive_documents(document_id: str, namespace_name: str):
             )
 
         # -----------------------------
-        # Fetch document chunks
+        # Update every chunk (all pages) in one request
         # -----------------------------
         try:
-            fetched_data = index.fetch_by_metadata(
-                filter={
-                    "document_id": {"$eq": document_id}
-                },
-                namespace=namespace_name
-            )
-
-        except Exception as e:
-            print(f"Pinecone fetch error: {e}")
-
-            raise HTTPException(
-                status_code=503,
-                detail="Unable to retrieve document from the vector database."
-            )
-
-        # -----------------------------
-        # Check document exists
-        # -----------------------------
-        if not fetched_data.vectors:
-            raise HTTPException(
-                status_code=404,
-                detail="Document not found."
-            )
-
-        # -----------------------------
-        # Update chunks
-        # -----------------------------
-        document_count = 0
-
-        try:
-            for record_key in fetched_data.vectors.keys():
-
-                index.update(
-                    id=record_key,
-                    set_metadata={
-                        "status": "ready"
-                    },
-                    namespace=namespace_name
-                )
-
-                document_count += 1
+            document_count = _set_document_status(document_id, namespace_name, "ready")
 
         except Exception as e:
             print(f"Pinecone update error: {e}")
@@ -219,6 +179,15 @@ def unarchive_documents(document_id: str, namespace_name: str):
             raise HTTPException(
                 status_code=503,
                 detail="Failed to unarchive document."
+            )
+
+        # -----------------------------
+        # Check document exists
+        # -----------------------------
+        if document_count == 0:
+            raise HTTPException(
+                status_code=404,
+                detail="Document not found."
             )
 
         # -----------------------------

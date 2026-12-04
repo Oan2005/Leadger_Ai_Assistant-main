@@ -130,7 +130,9 @@ def check_company_existence(company_id: str):
             )
 
             return cur.fetchone() is not None
-def delete_company(company_id: str):
+def delete_company(company_id: str, delete_vectors: bool = True):
+    """Delete the company record and, unless ``delete_vectors`` is False, its Pinecone namespace.
+    Signup rollback passes False when the namespace wasn't created by that signup."""
     try:
         # Get company's Pinecone namespace
         if check_company_existence(company_id)!=True:
@@ -153,7 +155,8 @@ def delete_company(company_id: str):
 
         # Delete company's entire namespace from Pinecone
         try:
-            index.delete_namespace(namespace)
+            if delete_vectors:
+                index.delete_namespace(namespace)
         except Exception as e:
             print(f"Pinecone namespace deletion error: {e}")
 
@@ -226,11 +229,10 @@ def get_company_by_id(company_id: str):
 
 def get_namespace_by_company_id(company_id:str):
     try:
-        with connect_to_database() as con:
+        with connect_to_database(autocommit=True) as con:
             with con.cursor() as cur:
                 cur.execute("SELECT namespace FROM companies WHERE company_id = %s;", (company_id,))
                 namespace = cur.fetchone()[0]
-                con.commit()
                 if namespace is None:
                     return False
             return {"success": True, "namespace": namespace}

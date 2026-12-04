@@ -1,9 +1,10 @@
 from .model_service import BaseModel,EmailStr,field_validator
+from .roles import UserRole
 
 class UpdateEmployeeByAdminRequest(BaseModel):
     full_name: str | None = None
     phone:str | None = None
-    role:str | None = None
+    role:UserRole | None = None
 
 class UpdateEmployeeByAdminResponse(BaseModel):
     full_name: str | None = None
@@ -12,7 +13,7 @@ class UpdateEmployeeByAdminResponse(BaseModel):
 
 class SendInvitationToEmployee(BaseModel):
     email: EmailStr
-    role: str
+    role: UserRole
     phone: str
 
 class UpdateEmployeeByEmployeeRequest(BaseModel):

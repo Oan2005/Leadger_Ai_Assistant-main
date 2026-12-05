@@ -14,6 +14,7 @@ from .route_services import HTTPException
 from .route_services import get_current_user
 from .route_services import APIRouter, Depends
 from ..RAG import response_cache
+from ..RAG.small_talk import CONFIDENCE as _SMALL_TALK_CONFIDENCE, small_talk_reply
 from ..RAG.embedding.embedding_model import EMBEDDING_MODEL_NAME, encoder_model
 from ..RAG.vector_database import query as retrieval
 from ..RAG.vector_database.llm_response.LLM import (
@@ -176,6 +177,15 @@ def _serve_from_cache(cache_request, company_id, session_id, user_id, question, 
     return hit
 
 
+def _no_docs_reply(question: str) -> tuple[str, float]:
+    """The reply when no chunk passed the relevance threshold: a friendly answer to greetings and
+    thanks, otherwise the standard "contact HR" message. The LLM is not called either way."""
+    reply = small_talk_reply(question)
+    if reply is not None:
+        return reply, _SMALL_TALK_CONFIDENCE
+    return _NO_DOCS_ANSWER, _NO_DOCS_CONFIDENCE
+
+
 def _sse(payload: dict) -> str:
     return f"data: {json.dumps(payload)}\n\n"
 
@@ -191,12 +201,12 @@ def employee_chat(
     company_id, user_id, docs, cache_request = _retrieve(question, current_user, question_vector)
 
     if not docs:
+        answer, confidence = _no_docs_reply(question)
         _analysis_pool.submit(
             _persist_and_analyse, company_id, session_id, user_id, question,
-            _NO_DOCS_ANSWER, _NO_DOCS_CONFIDENCE, 0.0, None, [],
+            answer, confidence, 0.0, None, [],
         )
-        return {"answer": _NO_DOCS_ANSWER, "confidence": _NO_DOCS_CONFIDENCE,
-                "session_id": session_id, "cached": False}
+        return {"answer": answer, "confidence": confidence, "session_id": session_id, "cached": False}
 
     start_time = time.perf_counter()
     hit = _serve_from_cache(cache_request, company_id, session_id, user_id, question, docs, start_time)
@@ -240,12 +250,13 @@ def employee_chat_stream(
 
     def events():
         if not docs:
+            answer, confidence = _no_docs_reply(question)
             _analysis_pool.submit(
                 _persist_and_analyse, company_id, session_id, user_id, question,
-                _NO_DOCS_ANSWER, _NO_DOCS_CONFIDENCE, 0.0, None, [],
+                answer, confidence, 0.0, None, [],
             )
-            yield _sse({"type": "delta", "text": _NO_DOCS_ANSWER})
-            yield _sse({"type": "done", "answer": _NO_DOCS_ANSWER, "confidence": _NO_DOCS_CONFIDENCE,
+            yield _sse({"type": "delta", "text": answer})
+            yield _sse({"type": "done", "answer": answer, "confidence": confidence,
                         "session_id": session_id, "cached": False})
             return
 

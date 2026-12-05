@@ -9,8 +9,17 @@ question.
 from app.RAG.embedding.embedding_model import encoder_model
 from app.RAG.vector_database.pinecone_client import index
 
-# Minimum score threshold — matches below this are considered irrelevant
-_MIN_SCORE = 0.30
+# Minimum cosine score for a chunk to reach the LLM. When no chunk passes, the question gets the
+# no-documents reply without an LLM call. Calibrated for BAAI/bge-base-en-v1.5 on 2026-12-05 with
+# scripts/retrieval_calibration (99 questions, hand-labeled chunks); re-run it when the embedding
+# model changes, since scores are model-specific.
+#   - bge scores even unrelated text at 0.40-0.60, so the old 0.30 never filtered anything.
+#   - 0.55 kept all 53 answerable English questions (lowest top-1 score 0.587) and stopped 24 of
+#     38 unanswerable ones (12 of 15 off-topic). Above ~0.58 answerable questions start to be refused.
+#   - Per-chunk filtering is weak: relevant and irrelevant chunks overlap (irrelevant p90 0.725 vs
+#     relevant median 0.726), so this mostly acts as a per-question gate. At 0.55 it dropped 1 of
+#     112 relevant chunks.
+_MIN_SCORE = 0.55
 _NOT_ARCHIVED = {"status": {"$ne": "archived"}}
 
 

@@ -19,6 +19,7 @@ owner — see docs/SECURITY_NOTE.md):
 import os,logging
 from pinecone import Pinecone, ServerlessSpec
 from dotenv import load_dotenv
+from app.RAG.vector_database.pinecone_errors import http_status
 logger = logging.getLogger(__name__)
 # load .env keys
 load_dotenv()
@@ -88,7 +89,7 @@ def create_namespace(namespace: str):
         return True
     except Exception as e:
         # Another signup created it between the check and the create.
-        if getattr(e, "status", None) == 409:
+        if http_status(e) == 409:
             return False
         raise Exception(f"error occured during namespace creation as {e}")
 

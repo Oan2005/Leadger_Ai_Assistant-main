@@ -1,6 +1,7 @@
 from pydantic import BaseModel,EmailStr
 import logging
 from app.RAG.vector_database.pinecone_client import index
+from app.RAG.vector_database.pinecone_errors import http_status
 from app.database.db_connection import connect_to_database
 
 logger = logging.getLogger(__name__)
@@ -156,14 +157,18 @@ def delete_company(company_id: str, delete_vectors: bool = True):
         # Delete company's entire namespace from Pinecone
         try:
             if delete_vectors:
-                index.delete_namespace(namespace)
+                # Keyword-only in the Pinecone SDK (v10): a positional name raised before any request,
+                # so every company deletion failed here.
+                index.delete_namespace(name=namespace)
         except Exception as e:
-            print(f"Pinecone namespace deletion error: {e}")
-
-            return {
-                "success": False,
-                "message": "Unable to delete company vector data."
-            }
+            if http_status(e) == 404:
+                pass  # no namespace (never created, or already deleted): nothing left to remove
+            else:
+                print(f"Pinecone namespace deletion error: {e}")
+                return {
+                    "success": False,
+                    "message": "Unable to delete company vector data."
+                }
 
         # Delete company from PostgreSQL
         try:

@@ -15,6 +15,7 @@ from .route_services import get_current_user
 from .route_services import APIRouter, Depends
 from ..RAG import confidence as answer_confidence
 from ..RAG import response_cache
+from ..RAG.language import ARABIC, ENGLISH, reply_language
 from ..RAG.small_talk import CONFIDENCE as _SMALL_TALK_CONFIDENCE, small_talk_reply
 from ..RAG.embedding.embedding_model import EMBEDDING_MODEL_NAME, encoder_model
 from ..RAG.vector_database import query as retrieval
@@ -40,6 +41,17 @@ _NO_DOCS_ANSWER = (
 _NO_DOCS_CONFIDENCE = 0.0
 _STREAM_ERROR = "Something went wrong while preparing an answer. Please try again."
 _UNREADABLE_ANSWER = "The assistant couldn't produce a readable answer. Please try again."
+
+# Fixed replies in the language of the question (app/RAG/language.py decides which).
+_NO_DOCS_ANSWERS = {
+    ENGLISH: _NO_DOCS_ANSWER,
+    ARABIC: (
+        "لم أجد معلومات ذات صلة في مستندات الموارد البشرية المتاحة للإجابة عن سؤالك. "
+        "يرجى التواصل مع قسم الموارد البشرية مباشرةً للحصول على مزيد من المساعدة."
+    ),
+}
+_STREAM_ERRORS = {ENGLISH: _STREAM_ERROR, ARABIC: "حدث خطأ أثناء إعداد الإجابة. يرجى المحاولة مرة أخرى."}
+_UNREADABLE_ANSWERS = {ENGLISH: _UNREADABLE_ANSWER, ARABIC: "لم يتمكن المساعد من إعداد إجابة واضحة. يرجى المحاولة مرة أخرى."}
 _TOP_K = 5
 
 # Question embeddings (O5). Bounded: beyond ~4 concurrent encodes the model gains no throughput
@@ -113,7 +125,9 @@ def _retrieve(question: str, current_user, question_vector: Future | None = None
     # Every role in a company searches the same namespace, so the namespace is the access scope.
     cache_request = response_cache.prepare(
         company_id=company_id,
-        access_scope=f"namespace:{namespace}",
+        # Separate cache entries per reply language: bge-m3 rates a question and its translation as
+        # near-duplicates, so a shared entry would answer an Arabic question in English.
+        access_scope=f"namespace:{namespace}|lang:{reply_language(question)}",
         question=question,
         embedding=vector,
         docs=docs,
@@ -187,7 +201,7 @@ def _reply_without_llm(question: str, docs: list[dict]) -> tuple[str, float] | N
     if reply is not None:
         return reply, _SMALL_TALK_CONFIDENCE
     if not docs:
-        return _NO_DOCS_ANSWER, _NO_DOCS_CONFIDENCE
+        return _NO_DOCS_ANSWERS[reply_language(question)], _NO_DOCS_CONFIDENCE
     return None
 
 
@@ -226,7 +240,7 @@ def employee_chat(
         llm_response = parse_llm_answer(chat_response["response"])
     except MalformedLLMResponse as e:
         logger.warning("Unusable LLM reply for session %s (%s, model %s)", session_id, e, chat_response.get("model"))
-        raise HTTPException(status_code=502, detail=_UNREADABLE_ANSWER)
+        raise HTTPException(status_code=502, detail=_UNREADABLE_ANSWERS[reply_language(question)])
     answer = llm_response["answer"]
     confidence = answer_confidence.blended_confidence(llm_response["confidence"], docs)
 
@@ -284,7 +298,7 @@ def employee_chat_stream(
                     result = payload
         except Exception:
             logger.exception("Streaming answer failed for session %s", session_id)
-            yield _sse({"type": "error", "detail": _STREAM_ERROR})
+            yield _sse({"type": "error", "detail": _STREAM_ERRORS[reply_language(question)]})
             return
         response_time_ms = round((time.perf_counter() - start_time) * 1000, 3)
         confidence = answer_confidence.blended_confidence(result["confidence"], docs)

@@ -26,7 +26,7 @@ from ..RAG.vector_database import query as retrieval
 from ..RAG.vector_database.llm_response.LLM import (
     GENERATION_FINGERPRINT, LLM_response, LLM_response_stream, MalformedLLMResponse, parse_llm_answer,
 )
-from ..analysis.conversation_analysis import analysis_process
+from ..analysis.conversation_analysis import AnalysisFailed, analysis_process
 from ..database.crud.company_crud import get_namespace_by_company_id
 from ..database.crud.conversation_crud import create_conversation
 from ..database.crud.conversation_document_crud import create_documents_from_pinecone
@@ -207,6 +207,10 @@ def _persist_and_analyse(
             logger.exception("Failed to save conversation documents for %s", conversation_id)
     try:
         analysis_process(conversation_id, question=question, answer=answer, confidence=confidence)
+    except AnalysisFailed as e:
+        # Expected failures (provider down, out of credits, unusable reply): one line, no traceback.
+        # scripts/backfill_analysis.py analyses these conversations later.
+        logger.warning("Analysis failed for conversation %s: %s", conversation_id, e)
     except Exception:
         logger.exception("Analysis failed for conversation %s", conversation_id)
 

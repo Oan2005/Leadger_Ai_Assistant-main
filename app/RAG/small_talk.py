@@ -62,12 +62,23 @@ def _normalize(message: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def small_talk_reply(message: str) -> str | None:
-    """The canned reply when the whole message is a greeting, thanks or goodbye, else None."""
+def _match(message: str) -> tuple[str, str] | None:
     text = _normalize(message)
     if not text or len(text) > 60:
         return None
     for pattern, kind, language in _PATTERNS:
         if pattern.fullmatch(text):
-            return REPLIES[(kind, language)]
+            return kind, language
     return None
+
+
+def small_talk_kind(message: str) -> str | None:
+    """"greeting", "thanks" or "bye" when the whole message is small talk, else None."""
+    match = _match(message)
+    return match[0] if match else None
+
+
+def small_talk_reply(message: str) -> str | None:
+    """The canned reply when the whole message is a greeting, thanks or goodbye, else None."""
+    match = _match(message)
+    return REPLIES[match] if match else None

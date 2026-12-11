@@ -1,9 +1,25 @@
-from fastapi import HTTPException
-from app.analysis.analysis_model import  client
-from app.database.crud.conversation_analysis_crud import get_conversation_analysis, insert_conversation_analysis, \
-    conversation_analysis
+"""Classifies each answered conversation (topic, department, sentiment, resolved, needs HR review,
+missing document) for the analytics dashboards. Runs in the background after the answer is sent.
 
+Failures raise AnalysisFailed and are logged by the caller; they never affect the employee's answer.
+A conversation without a row in conversation_analysis was never analysed:
+scripts/backfill_analysis.py finds and analyses those.
+"""
 import json
+import logging
+import re
+from typing import Literal
+
+from pydantic import BaseModel, ValidationError, field_validator
+
+from app.analysis.analysis_model import EXTRA_BODY, MAX_TOKENS, MODEL, client
+from app.database.crud.conversation_analysis_crud import (
+    conversation_analysis, get_conversation_analysis, insert_conversation_analysis,
+)
+from app.RAG.small_talk import small_talk_kind
+
+logger = logging.getLogger(__name__)
+
 system_message = """
 # ROLE
 
@@ -496,76 +512,92 @@ Analyze the provided inputs and return ONLY the final JSON object.
 
 """
 
+TOPICS = frozenset("""
+    annual_leave sick_leave maternity_leave paternity_leave vacation attendance working_hours overtime
+    salary payroll bonus benefits insurance recruitment resignation termination promotion performance
+    employee_contract remote_work company_policy it_support expense travel other
+""".split())
+
+
+class AnalysisFailed(Exception):
+    """The conversation couldn't be analysed; the message says why."""
+
+
+class _Analysis(BaseModel):
+    topic: str
+    department: Literal["HR", "Finance", "IT", "Logistics", "Other"]
+    sentiment: Literal["positive", "neutral", "negative"]
+    resolved: bool
+    needs_hr_review: bool
+    missing_document: bool
+
+    @field_validator("topic")
+    @classmethod
+    def _known_topic(cls, value: str) -> str:
+        # The prompt lists the topics; anything else would split the dashboard's topic counts.
+        value = value.strip().lower()
+        return value if value in TOPICS else "other"
+
+
+# Greetings, thanks and goodbyes get a canned reply (app/RAG/small_talk.py). An LLM can't agree with
+# itself on whether "hello" was "resolved" (it flipped on 5 of 6 greetings in the 2026-12-11
+# comparison), so they are labelled here, without a call.
+_SMALL_TALK = {
+    "greeting": dict(topic="other", department="Other", sentiment="neutral"),
+    "thanks": dict(topic="other", department="Other", sentiment="positive"),
+    "bye": dict(topic="other", department="Other", sentiment="neutral"),
+}
+
+_FENCE = re.compile(r"^```(?:json)?\s*|\s*```$")
+
+
+def classify(question: str, answer: str, confidence: float) -> dict:
+    """The six analysis fields for one question and answer. Raises AnalysisFailed."""
+    kind = small_talk_kind(question)
+    if kind:
+        return {**_SMALL_TALK[kind], "resolved": True, "needs_hr_review": False, "missing_document": False}
+    try:
+        response = client.chat.completions.create(
+            model=MODEL,
+            messages=[
+                {"role": "system", "content": system_message},
+                {"role": "user", "content": f"question: {question}\nanswer: {answer}\nconfidence: {confidence}"},
+            ],
+            extra_body=EXTRA_BODY,
+            response_format={"type": "json_object"},
+            max_tokens=MAX_TOKENS,
+            temperature=0,
+        )
+    except Exception as e:
+        raise AnalysisFailed(f"analysis model call failed: {type(e).__name__}: {e}") from e
+    raw = (response.choices[0].message.content or "").strip()
+    try:
+        return _Analysis.model_validate(json.loads(_FENCE.sub("", raw))).model_dump()
+    except (json.JSONDecodeError, ValidationError, TypeError) as e:
+        raise AnalysisFailed(f"unusable analysis reply from {response.model}: {raw[:200]!r}") from e
+
+
 def analysis_process(
     conversation_id: str,
     question: str | None = None,
     answer: str | None = None,
     confidence: float | None = None,
-):
-    """Classify a completed conversation and store the results.
+) -> dict:
+    """Classify a stored conversation and save the result. Returns the saved fields.
 
-    If ``question``, ``answer``, and ``confidence`` are supplied, the
-    database round-trip is skipped.  Pass them from the chat endpoint
-    to avoid a redundant SELECT.
-    """
+    Pass ``question``, ``answer`` and ``confidence`` when you have them (the chat route does) to skip
+    reading the conversation back. Raises AnalysisFailed when nothing was saved."""
+    if question is None or answer is None or confidence is None:
+        rows = get_conversation_analysis(conversation_id)
+        if not rows:
+            raise AnalysisFailed("conversation not found")
+        question, answer, confidence = rows[0]
+
+    fields = classify(question, answer, confidence)
     try:
-        if question is None or answer is None or confidence is None:
-            get_data = get_conversation_analysis(conversation_id)
-            if get_data is False:
-                raise HTTPException(status_code=404, detail="Conversation id does not exist")
-            question = get_data[0][0]
-            answer = get_data[0][1]
-            confidence = get_data[0][2]
-
-        request = client.chat.completions.create(
-            model="openai/gpt-oss-20b",
-            messages=[
-                {
-                    "role": "user",
-                    "content": (
-                        f"question: {question}\n"
-                        f"answer: {answer}\n"
-                        f"confidence: {confidence}"
-                    )
-                },
-                {
-                    "role": "system",
-                    "content": system_message
-                },
-            ],
-            response_format={
-                "type": "json_object"
-            },
-            timeout=30,
-        )
-
-        response = request.choices[0].message.content
-        print(response)
-
-        decoded_response = json.loads(response)
-
-        analysis_data = conversation_analysis(
-            conversation_id=conversation_id,
-            topic=decoded_response["topic"],
-            department=decoded_response["department"],
-            sentiment=decoded_response["sentiment"],
-            resolved=decoded_response["resolved"],
-            needs_hr_review=decoded_response["needs_hr_review"],
-            missing_document=decoded_response["missing_document"]
-        )
-        insert_request = insert_conversation_analysis(analysis_data)
-        if insert_request == False:
-            raise HTTPException(status_code=404,detail="error occured during inserting to conversation analysis table")
-        return {
-            "status": True,
-            "message": decoded_response
-        }
-
+        saved = insert_conversation_analysis(conversation_analysis(conversation_id=str(conversation_id), **fields))
     except Exception as e:
-        return {
-            "status": False,
-            "message": str(e)
-        }
-
-if __name__ == "__main__":
-    print(analysis_process(conversation_id="495759fd-b004-47ad-aad6-e0abd78b240d"))
+        raise AnalysisFailed(f"saving the analysis failed: {type(e).__name__}: {e}") from e
+    if not saved:
+        raise AnalysisFailed("saving the analysis returned no row")
+    return fields

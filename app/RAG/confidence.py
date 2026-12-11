@@ -18,14 +18,14 @@ the chunks insufficient. Calibrate RETRIEVAL_FULL_SUPPORT with scripts/retrieval
 """
 from app.RAG.vector_database.query import _MIN_SCORE
 
-# Top-1 score from which retrieval fully supports an answer. In the calibration set (bge-base-en-v1.5,
-# 2026-12-05) no unanswerable question scored above 0.643, and every answerable one at or above
-# 0.65 had a relevant chunk retrieved; 0.68 leaves a margin.
-RETRIEVAL_FULL_SUPPORT = 0.68
+# Top-1 score from which retrieval fully supports an answer. In the calibration set (BAAI/bge-m3,
+# 2026-12-11, English and Arabic) no unanswerable question scored above 0.543; 0.58 leaves the same
+# margin as before. (bge-base-en-v1.5 used 0.68.)
+RETRIEVAL_FULL_SUPPORT = 0.58
 
 # Part of the cache fingerprint: bump when the formula changes, so answers stored with confidence
 # computed the old way are not served.
-VERSION = "llm-x-retrieval-ramp-v1"
+VERSION = "llm-x-retrieval-ramp-v2-bge-m3"
 
 
 def retrieval_support(top_score: float) -> float:

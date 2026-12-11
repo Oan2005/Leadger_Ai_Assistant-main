@@ -5,7 +5,9 @@ variables in your shell/deployment environment before running the app.
 
 | Variable | Required | Description |
 |---|---|---|
-| `PINECONE_API_KEY` | **Yes** | API key for the Pinecone project hosting the `"hr"` index. Read by `app/vector_database/pinecone_client.py`. **This did not exist in the original project** — the key was previously hardcoded in source. See `docs/SECURITY_NOTE.md`. |
+| `PINECONE_API_KEY` | **Yes** | API key for the Pinecone project hosting the index in `PINECONE_INDEX`. Read by `app/vector_database/pinecone_client.py`. **This did not exist in the original project** — the key was previously hardcoded in source. See `docs/SECURITY_NOTE.md`. |
+| `PINECONE_INDEX` | No | Pinecone index to read and write. Default `hr-m3` (1024 dims, `BAAI/bge-m3` vectors). Must match `EMBEDDING_MODEL`. The original `hr` index (768 dims, `BAAI/bge-base-en-v1.5`) is kept for rollback. |
+| `EMBEDDING_MODEL` | No | Sentence-transformers model for chunks, questions and the chunker's token counts. Default `BAAI/bge-m3` (multilingual). To roll back, set `BAAI/bge-base-en-v1.5` together with `PINECONE_INDEX=hr`. Changing it requires re-embedding (`python -m scripts.migrate_embeddings`) and recalibrating (`scripts/retrieval_calibration`). |
 | `SMTP_HOST` | No | SMTP server for invitation emails. Default `smtp.gmail.com`. |
 | `SMTP_PORT` | No | `587` (STARTTLS, default) or `465` (SSL). |
 | `SMTP_USER` | For email | Mailbox login, e.g. `you@gmail.com`. If unset, no email is sent and the admin copies the invite link from the dialog instead. |
@@ -28,14 +30,11 @@ The following values remain hardcoded in source, exactly as in the
 original project, since changing them was out of scope for this
 reorganization:
 
-- Pinecone index name: `"hr"` (`pinecone_client.py`)
 - Pinecone namespace: `"__default__"` (`insertion.py`)
 - n8n webhook URLs (`app/vector_database/llm_response/LLM.py`):
   - `webhook_url` — main chat webhook
   - `webhook_greeting_url` — greeting webhook
-- Embedding model name: `"BAAI/bge-base-en-v1.5"` (`embedding_model.py`)
-- Chunking tokenizer/limits: `"sentence-transformers/all-MiniLM-L6-v2"`,
-  `max_tokens=256` (`Parse_Documents.py`)
+- Chunk size: `max_tokens=256` (`Parse_Documents.py`); the tokenizer follows `EMBEDDING_MODEL`
 
 If you want these configurable via environment variables too, that would
 be a behavior-preserving follow-up change, but it was not requested and

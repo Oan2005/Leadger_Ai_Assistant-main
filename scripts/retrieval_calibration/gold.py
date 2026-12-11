@@ -5,6 +5,7 @@ Labeled from the section headings plus the full text of FAQ/overview chunks that
 DOCS = {
     "b5118ae6": "LPW", "d390c4ae": "LSW",
     "fc2556df": "PW", "cc04e358": "HB", "d97f3a31": "LV", "7fc638cd": "REC", "de4da087": "ASU",
+    "c5c75269": "NLP",  # tokenization results report, uploaded after 2026-12-05; no question targets it
 }
 
 

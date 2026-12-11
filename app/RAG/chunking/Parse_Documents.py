@@ -23,6 +23,8 @@ Output:
       (embeddings are filled in later by `app.embedding.embedding_model`).
 """
 
+import os
+
 from docling.chunking import HybridChunker
 from pathlib import Path
 import uuid
@@ -53,7 +55,8 @@ def Parse_Doc_for_Rag(objects, file_path: str,company_id:str):
     document_id = str(uuid.uuid4())
 
     chunker = HybridChunker(
-        tokenizer="sentence-transformers/all-MiniLM-L6-v2",
+        # Count tokens with the embedding model's own tokenizer, so Arabic text is measured correctly.
+        tokenizer=os.getenv("EMBEDDING_MODEL", "BAAI/bge-m3"),
         max_tokens=256
     )
 

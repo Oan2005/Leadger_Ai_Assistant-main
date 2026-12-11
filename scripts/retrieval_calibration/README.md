@@ -16,22 +16,26 @@ Run it from the repository root with the real `.env`. It only reads: no writes t
   - `U`: sounds like an HR or IT question, but no document covers it
   - `O`: off-topic, chit-chat or abuse
   - `AR-*`: Arabic, reported separately
+- `questions_ar.py`: 64 Arabic translations of English questions (44 answerable, 20 unanswerable). They share the English question's kind and labels.
 - `gold.py`: hand labels listing the chunks that help answer each `A` question. A label is a document abbreviation plus a chunk index (`LV3` is chunk 3 of the leave policy).
 
 ## Choosing the threshold
 
 Choose the highest threshold that refuses no answerable question, then leave some margin below the weakest one. Refusing a covered question costs more than letting an unanswerable one through, because the LLM still declines questions its documents don't answer.
 
-Result on 2026-12-05 with `BAAI/bge-base-en-v1.5`:
+The same script also sets `RETRIEVAL_FULL_SUPPORT` in `app/RAG/confidence.py`: the strongest unanswerable question's score plus a small margin.
 
-- 0.55 refuses 0 of 53 answerable questions. It keeps 24 of 38 unanswerable ones away from the LLM, 12 of them off-topic.
-- The weakest answerable questions are vague ones like "purpose and scope", with a top score of 0.587–0.599.
-- Arabic questions retrieve almost nothing relevant: 1 of 6 has a relevant chunk in the top 5. This model is English-only.
+| Date | Model | Threshold | Full support | Answerable refused | Unanswerable kept from the LLM |
+|---|---|---|---|---|---|
+| 2026-12-11 | `BAAI/bge-m3` (index `hr-m3`) | 0.47 | 0.58 | 1 of 97 (an Arabic outlier) | 30 of 58 |
+| 2026-12-05 | `BAAI/bge-base-en-v1.5` (index `hr`) | 0.55 | 0.68 | 0 of 53 (English only) | 24 of 38 |
+
+With bge-m3, the best chunk is relevant for 39 of 44 Arabic questions, versus 1 of 44 with the English-only model.
 
 ## When to re-run
 
 Re-run when any of these change:
 
-- **The embedding model** (for example, the planned multilingual model). Scores are specific to each model, so the number will move.
+- **The embedding model.** Scores are specific to each model, so the number will move.
 - **Chunking**, including lowercasing. Chunk indices may shift, so check `gold.py` first.
 - **Re-uploaded documents.** They get new document IDs. The report warns about this, and `DOCS` in `gold.py` needs updating.

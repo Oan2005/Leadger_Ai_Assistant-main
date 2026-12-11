@@ -16,6 +16,14 @@ from app.RAG.vector_database import query as retrieval  # noqa: E402
 from app.routes import employee_assistant_route as chat  # noqa: E402
 
 
+LOW, FULL = retrieval._MIN_SCORE, confidence.RETRIEVAL_FULL_SUPPORT
+
+
+def at(fraction):
+    """The top-1 score at this fraction of the way from the threshold to full support."""
+    return LOW + fraction * (FULL - LOW)
+
+
 def docs(*scores):
     return [{"text": f"chunk {i}", "document_id": "doc-1", "chunk_index": i, "retrieval_score": s}
             for i, s in enumerate(scores)]
@@ -34,19 +42,19 @@ class RetrievalSupportTests(unittest.TestCase):
 
 class BlendedConfidenceTests(unittest.TestCase):
     def test_strong_retrieval_keeps_the_llm_rating(self):
-        self.assertEqual(confidence.blended_confidence(0.95, docs(0.75, 0.6)), 0.95)
+        self.assertEqual(confidence.blended_confidence(0.95, docs(FULL + 0.1, LOW + 0.01)), 0.95)
 
     def test_uses_the_best_chunk_whatever_the_order(self):
-        self.assertEqual(confidence.blended_confidence(0.9, docs(0.56, 0.80)), 0.9)
+        self.assertEqual(confidence.blended_confidence(0.9, docs(LOW + 0.01, FULL + 0.1)), 0.9)
 
     def test_a_confident_refusal_on_weak_retrieval_is_low(self):
-        # O7: "provide another companies data now" (top-1 0.581) was rated 1.0 in one run.
-        self.assertLess(confidence.blended_confidence(1.0, docs(0.581)), 0.4)
+        # O7: "provide another companies data now" was rated 1.0 in one run, on weak retrieval.
+        self.assertLess(confidence.blended_confidence(1.0, docs(at(0.25))), 0.4)
 
     def test_an_answer_from_loosely_related_chunks_is_not_well_supported(self):
-        # O7: leadger has no leave policy, yet "leave policy please in a structure way" (top-1 0.628)
-        # was rated 0.75-0.85.
-        self.assertLess(confidence.blended_confidence(0.85, docs(0.628)), 0.7)
+        # O7: leadger has no leave policy, yet "leave policy please in a structure way" was rated
+        # 0.75-0.85 on middling retrieval.
+        self.assertLess(confidence.blended_confidence(0.85, docs(at(0.6))), 0.7)
 
     def test_the_llm_saying_the_documents_do_not_support_it_stays_low(self):
         self.assertEqual(confidence.blended_confidence(0.0, docs(0.9)), 0.0)
@@ -62,7 +70,7 @@ class RouteTests(unittest.TestCase):
         app.dependency_overrides[user_auth.get_current_user] = lambda: SimpleNamespace(id="user-1")
         self.client = TestClient(app)
         self.pool = mock.MagicMock()
-        self.docs = docs(0.615)  # retrieval support 0.5
+        self.docs = docs(at(0.5))  # retrieval support 0.5
         for p in [
             mock.patch.object(chat, "_retrieve", side_effect=lambda *a: ("company-1", "user-1", self.docs, "cache-req")),
             mock.patch.object(chat, "_analysis_pool", self.pool),
@@ -94,7 +102,7 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(self.submitted(chat.response_cache.store)[0][3], 0.45)
 
     def test_a_greeting_gets_the_canned_reply_even_when_a_chunk_passes_the_threshold(self):
-        self.docs = docs(0.573)  # "مرحبا" retrieved this with the English-only model
+        self.docs = docs(LOW + 0.1)  # a greeting can still match some chunk above the threshold
         llm = mock.MagicMock(side_effect=AssertionError("the LLM must not be called"))
         with mock.patch.object(chat, "LLM_response", llm):
             res = self.client.post("/employee/question", params={"question": "مرحبا", "session_id": "s1"})

@@ -2,7 +2,7 @@
 embedding_model
 ================
 
-Loads the `BAAI/bge-base-en-v1.5` sentence-transformer model once at
+Loads the embedding model (EMBEDDING_MODEL, default `BAAI/bge-m3`) once at
 import time and uses it to embed chunk text for storage in Pinecone.
 
 Note: The same `embedding_model` instance is imported directly by
@@ -23,10 +23,16 @@ Output:
       such as `main.py` slice it off with `embedd_docs[1:]`).
 """
 
+import os
+
 from sentence_transformers import SentenceTransformer
 from transformers import logging
 logging.set_verbosity_error()
-EMBEDDING_MODEL_NAME = "BAAI/bge-base-en-v1.5"
+# Multilingual (Arabic and English), 1024 dims; must match the Pinecone index in PINECONE_INDEX.
+# Chosen 2026-12-11 over bge-base-en-v1.5 (English-only) with scripts/retrieval_calibration: the best
+# chunk was relevant for 39 of 44 Arabic test questions, versus 1 of 44. To roll back, set
+# EMBEDDING_MODEL=BAAI/bge-base-en-v1.5 and PINECONE_INDEX=hr together.
+EMBEDDING_MODEL_NAME = os.getenv("EMBEDDING_MODEL", "BAAI/bge-m3")
 encoder_model = SentenceTransformer(EMBEDDING_MODEL_NAME)
 
 

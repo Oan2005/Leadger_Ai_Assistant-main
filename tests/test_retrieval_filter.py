@@ -65,13 +65,14 @@ class ArchivedFilterTests(unittest.TestCase):
         self.assertEqual([d["chunk_index"] for d in docs], [2])
 
     def test_chunks_below_the_calibrated_threshold_are_dropped(self):
-        docs = self.query(FakeIndex([match(1, score=0.9), match(2, score=0.55), match(3, score=0.549)]))
+        t = retrieval._MIN_SCORE
+        docs = self.query(FakeIndex([match(1, score=0.9), match(2, score=t), match(3, score=t - 0.001)]))
         self.assertEqual([d["chunk_index"] for d in docs], [1, 2])
-        self.assertEqual(retrieval._MIN_SCORE, 0.55)
+        self.assertEqual(retrieval._MIN_SCORE, 0.47)  # calibrated for BAAI/bge-m3; see query.py
 
     def test_a_question_with_only_weak_matches_gets_no_documents(self):
-        # bge-base scores unrelated text at 0.40-0.60; "hi chat how are you?" peaked at 0.509.
-        self.assertEqual(self.query(FakeIndex([match(1, score=0.509), match(2, score=0.48)])), [])
+        t = retrieval._MIN_SCORE
+        self.assertEqual(self.query(FakeIndex([match(1, score=t - 0.01), match(2, score=t - 0.05)])), [])
 
 
 if __name__ == "__main__":

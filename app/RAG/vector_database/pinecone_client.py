@@ -23,7 +23,10 @@ logger = logging.getLogger(__name__)
 # load .env keys
 load_dotenv()
 pc = Pinecone(api_key=os.environ["PINECONE_API_KEY"])
-index = pc.Index("hr")
+# hr-m3 holds BAAI/bge-m3 vectors (1024 dims); the original "hr" index (bge-base-en-v1.5, 768)
+# is kept unchanged for rollback. Must match EMBEDDING_MODEL (see app/RAG/embedding/embedding_model.py).
+INDEX_NAME = os.getenv("PINECONE_INDEX", "hr-m3")
+index = pc.Index(INDEX_NAME)
 
 
 # def create_namespace(namespace: str):

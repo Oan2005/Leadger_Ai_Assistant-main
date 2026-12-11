@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -11,7 +12,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { authApi } from '@/lib/api/services';
 import { errorMessage } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/AuthProvider';
-import { homePath, normalizeRole, ROLE_DESCRIPTION, ROLE_LABEL } from '@/lib/roles';
+import { homePath, normalizeRole, roleDescription, roleLabel } from '@/lib/roles';
 import { hasErrors, passwordError, required, type Errors } from '@/lib/validation';
 
 function Problem({ title, message }: { title: string; message: string }) {
@@ -23,9 +24,9 @@ function Problem({ title, message }: { title: string; message: string }) {
         </div>
         <h1 className="text-[28px] text-ink">{title}</h1>
         <p className="mt-3 text-[14.5px] text-ink-2">{message}</p>
-        <p className="mt-2 text-[13.5px] text-ink-3">Ask your workspace administrator to send you a new invitation.</p>
+        <p className="mt-2 text-[13.5px] text-ink-3">{t('Ask your workspace administrator to send you a new invitation.')}</p>
         <ButtonLink to="/sign-in" variant="secondary" className="mt-8">
-          Go to sign in
+          {t('Go to sign in')}
         </ButtonLink>
       </div>
     </AuthLayout>
@@ -53,20 +54,20 @@ export default function AcceptInvite() {
   const [serverError, setServerError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  if (!token) return <Problem title="This link is incomplete" message="The invitation link is missing its token. Open the link exactly as it appears in your email." />;
+  if (!token) return <Problem title={t('This link is incomplete')} message={t('The invitation link is missing its token. Open the link exactly as it appears in your email.')} />;
 
   if (invitation.isPending) {
     return (
       <AuthLayout>
         <div className="flex flex-col items-center gap-4 text-ink-3">
           <Spinner className="h-6 w-6 text-primary" />
-          <p className="eyebrow">Checking your invitation…</p>
+          <p className="eyebrow">{t('Checking your invitation…')}</p>
         </div>
       </AuthLayout>
     );
   }
 
-  if (invitation.isError) return <Problem title="This invitation can’t be used" message={errorMessage(invitation.error)} />;
+  if (invitation.isError) return <Problem title={t('This invitation can’t be used')} message={errorMessage(invitation.error)} />;
 
   const invite = invitation.data;
   const role = normalizeRole(invite.role);
@@ -74,9 +75,9 @@ export default function AcceptInvite() {
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     const next = {
-      name: required(name, 'your full name'),
+      name: required(name, /* i18n */ 'your full name'),
       password: passwordError(password),
-      confirm: confirm !== password ? 'Passwords don’t match.' : undefined,
+      confirm: confirm !== password ? t('Passwords don’t match.') : undefined,
     };
     setErrors(next);
     if (hasErrors(next)) return;
@@ -91,7 +92,7 @@ export default function AcceptInvite() {
       navigate(homePath(normalizeRole(u.role)), { replace: true });
     } catch (err) {
       if (created) {
-        navigate('/sign-in', { replace: true, state: { email: invite.email, notice: 'Your account is ready. Sign in to continue.' } });
+        navigate('/sign-in', { replace: true, state: { email: invite.email, notice: t('Your account is ready. Sign in to continue.') } });
       } else {
         setServerError(errorMessage(err));
         setBusy(false);
@@ -101,57 +102,57 @@ export default function AcceptInvite() {
 
   return (
     <AuthLayout>
-      <AuthHeading eyebrow="You’re invited" title="Join your team on Leadger" description="Create your account to start asking questions about company policies." />
+      <AuthHeading eyebrow={t('You’re invited')} title={t('Join your team on Leadger')} description={t('Create your account to start asking questions about company policies.')} />
 
       {status === 'authenticated' && user && (
         <Alert
           tone="warn"
           className="mb-6"
-          title={`You’re signed in as ${user.email}`}
+          title={t('You’re signed in as {email}', { email: user.email })}
           action={
             <Button size="sm" variant="secondary" onClick={() => void signOut()}>
-              Sign out
+              {t('Sign out')}
             </Button>
           }
         >
-          Sign out first to accept this invitation with a new account.
+          {t('Sign out first to accept this invitation with a new account.')}
         </Alert>
       )}
 
       <div className="mb-6 rounded-lg border border-line bg-surface p-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="eyebrow">Invitation for</p>
+            <p className="eyebrow">{t('Invitation for')}</p>
             <p className="mt-1 truncate font-medium text-ink">{invite.email}</p>
           </div>
           <Badge tone={role === 'admin' ? 'primary' : role === 'hr' ? 'violet' : 'accent'} dot>
-            {ROLE_LABEL[role]}
+            {roleLabel(role)}
           </Badge>
         </div>
-        <p className="mt-2 text-[13px] text-ink-3">{ROLE_DESCRIPTION[role]}</p>
+        <p className="mt-2 text-[13px] text-ink-3">{roleDescription(role)}</p>
       </div>
 
       <form onSubmit={onSubmit} noValidate className="space-y-4">
         {serverError && <Alert tone="error">{serverError}</Alert>}
-        <Field label="Full name" error={errors.name}>
+        <Field label={t('Full name')} error={errors.name}>
           {(p) => <Input {...p} autoComplete="name" autoFocus value={name} onChange={(e) => setName(e.target.value)} />}
         </Field>
-        <Field label="Create a password" error={errors.password} hint={!errors.password ? 'At least 8 characters.' : undefined}>
+        <Field label={t('Create a password')} error={errors.password} hint={!errors.password ? t('At least 8 characters.') : undefined}>
           {(p) => <PasswordInput {...p} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />}
         </Field>
-        <Field label="Confirm password" error={errors.confirm}>
+        <Field label={t('Confirm password')} error={errors.confirm}>
           {(p) => <PasswordInput {...p} autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />}
         </Field>
         <Button type="submit" size="lg" className="!mt-6 w-full" loading={busy} disabled={status === 'authenticated'}>
-          {busy ? 'Creating your account…' : 'Create account'}
+          {busy ? t('Creating your account…') : t('Create account')}
         </Button>
       </form>
 
       <p className="mt-8 flex items-center gap-2 border-t border-line pt-6 text-[13px] text-ink-3">
         <CircleSlash className="h-3.5 w-3.5" aria-hidden />
-        Invitations expire 24 hours after they’re sent.{' '}
+        {t('Invitations expire 24 hours after they’re sent.')}{' '}
         <Link to="/sign-in" className="ms-auto font-medium text-primary underline-offset-4 hover:underline">
-          Sign in
+          {t('Sign in')}
         </Link>
       </p>
     </AuthLayout>

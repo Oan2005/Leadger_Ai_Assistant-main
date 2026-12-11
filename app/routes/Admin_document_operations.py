@@ -34,6 +34,7 @@ from ..RAG.vector_database.pincecone_operations import delete_chunks, status_doc
 from ..database.crud.company_crud import can_add_to_namespace
 from ..RAG.response_cache import invalidate_document
 from ..database.crud.documents_crud import find_duplicate, replace_document
+from ..rate_limit import limit_upload
 
 admin_router = APIRouter(tags=["admin-documents"])
 logger = logging.getLogger(__name__)
@@ -123,7 +124,7 @@ def _discard_vectors(document_id: str, namespace: str) -> bool:
 _INGEST_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ingest")
 
 
-@admin_router.post("/upload")
+@admin_router.post("/upload", dependencies=[Depends(limit_upload)])
 async def upload_documents(
     file: UploadFile = File(...),
     replace: bool = Query(False, description="Replace the company's document with the same file name, as its next version."),

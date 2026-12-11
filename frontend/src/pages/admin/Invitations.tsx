@@ -1,3 +1,5 @@
+import { t, tNodes } from '@/lib/i18n';
+import { formatPhone } from '@/components/ui/PhoneInput';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -6,7 +8,7 @@ import { qk, useInvitations } from '@/lib/queries';
 import { invitationsApi } from '@/lib/api/services';
 import { ApiError, errorMessage } from '@/lib/api/client';
 import type { Invitation, InvitationStatus, KnownRole } from '@/lib/api/types';
-import { normalizeRole, ROLE_LABEL } from '@/lib/roles';
+import { normalizeRole, roleLabel } from '@/lib/roles';
 import { formatRelative, parseDate } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -24,14 +26,21 @@ const PAGE_SIZE = 10;
 const ROLE_TONE: Record<KnownRole, Tone> = { admin: 'primary', hr: 'violet', employee: 'neutral' };
 
 const STATUS: Record<InvitationStatus, { label: string; tone: Tone; dot: string }> = {
-  pending: { label: 'Pending', tone: 'warn', dot: 'bg-warn' },
-  accepted: { label: 'Accepted', tone: 'accent', dot: 'bg-accent' },
-  expired: { label: 'Expired', tone: 'neutral', dot: 'bg-ink-3' },
-  revoked: { label: 'Revoked', tone: 'danger', dot: 'bg-danger' },
+  pending: { label: /* i18n */ 'Pending', tone: 'warn', dot: 'bg-warn' },
+  accepted: { label: /* i18n */ 'Accepted', tone: 'accent', dot: 'bg-accent' },
+  expired: { label: /* i18n */ 'Expired', tone: 'neutral', dot: 'bg-ink-3' },
+  revoked: { label: /* i18n */ 'Revoked', tone: 'danger', dot: 'bg-danger' },
 };
 
 type Filter = 'all' | InvitationStatus;
 const FILTERS: Filter[] = ['all', 'pending', 'accepted', 'expired', 'revoked'];
+const EMPTY_TITLE: Record<Filter, string> = {
+  all: /* i18n */ 'No invitations yet',
+  pending: /* i18n */ 'No pending invitations',
+  accepted: /* i18n */ 'No accepted invitations',
+  expired: /* i18n */ 'No expired invitations',
+  revoked: /* i18n */ 'No revoked invitations',
+};
 
 /** Re-renders periodically so countdowns stay current and pending invitations flip to expired on time. */
 function useNow(intervalMs = 30_000) {
@@ -53,19 +62,21 @@ function currentStatus(inv: Invitation, now: number): InvitationStatus {
 function statusDetail(inv: Invitation, status: InvitationStatus) {
   switch (status) {
     case 'pending':
-      return `Expires ${formatRelative(inv.expires_at)}`;
+      return t('Expires {when}', { when: formatRelative(inv.expires_at) });
     case 'accepted':
-      return `Joined ${formatRelative(inv.accepted_at)}`;
+      return t('Joined {when}', { when: formatRelative(inv.accepted_at) });
     case 'expired':
-      return `Expired ${formatRelative(inv.expires_at)}`;
+      return t('Expired {when}', { when: formatRelative(inv.expires_at) });
     case 'revoked':
-      return `Revoked ${formatRelative(inv.revoked_at)}${inv.revoked_by ? ` by ${inv.revoked_by}` : ''}`;
+      return inv.revoked_by
+        ? t('Revoked {when} by {name}', { when: formatRelative(inv.revoked_at), name: inv.revoked_by })
+        : t('Revoked {when}', { when: formatRelative(inv.revoked_at) });
   }
 }
 
 function LoadingRows() {
   return (
-    <div className="border-t border-line" aria-busy="true" aria-label="Loading invitations">
+    <div className="border-t border-line" aria-busy="true" aria-label={t('Loading invitations')}>
       {Array.from({ length: 5 }).map((_, i) => (
         <div key={i} className="flex items-center gap-5 border-b border-line px-5 py-3.5 last:border-b-0">
           <div className="min-w-0 flex-1 space-y-1.5">
@@ -136,10 +147,10 @@ export default function Invitations() {
     try {
       const updated = await invitationsApi.revoke(target.id);
       qc.setQueryData<Invitation[]>(qk.invitations, (list) => list?.map((i) => (i.id === updated.id ? updated : i)));
-      toast.success('Invitation revoked', `The link sent to ${target.email} no longer works.`);
+      toast.success(t('Invitation revoked'), t('The link sent to {email} no longer works.', { email: target.email }));
       setRevoking(null);
     } catch (err) {
-      toast.error('Couldn’t revoke invitation', errorMessage(err));
+      toast.error(t('Couldn’t revoke invitation'), errorMessage(err));
       // 404/409 mean the list was out of date (accepted, expired or revoked elsewhere); the refetch shows the real status.
       if (err instanceof ApiError && (err.status === 404 || err.status === 409)) setRevoking(null);
     } finally {
@@ -148,17 +159,16 @@ export default function Invitations() {
     }
   }
 
-  const filterLabel = filter === 'all' ? '' : STATUS[filter].label.toLowerCase();
 
   return (
     <div className="mx-auto max-w-6xl">
       <PageHeader
-        eyebrow="Manage"
-        title="Invitations"
-        description="Every invitation your workspace has sent. For security, links are shown only once, when you send the invitation; to get a new one, invite the same email again and choose “Send a new link”. Revoke a pending invitation to disable its link immediately."
+        eyebrow={t('Manage')}
+        title={t('Invitations')}
+        description={t('Every invitation your workspace has sent. For security, links are shown only once, when you send the invitation; to get a new one, invite the same email again and choose “Send a new link”. Revoke a pending invitation to disable its link immediately.')}
         actions={
           <Button icon={<UserPlus className="h-4 w-4" />} onClick={() => setInviteOpen(true)}>
-            Invite people
+            {t('Invite people')}
           </Button>
         }
       />
@@ -166,7 +176,7 @@ export default function Invitations() {
       <Card>
         <div className="flex flex-col gap-3 px-5 py-4 xl:flex-row xl:items-center xl:justify-between">
           <div className="-mx-5 overflow-x-auto px-5 xl:mx-0 xl:px-0">
-            <div role="group" aria-label="Filter by status" className="inline-flex gap-0.5 rounded-lg border border-line bg-sunken p-0.5">
+            <div role="group" aria-label={t('Filter by status')} className="inline-flex gap-0.5 rounded-lg border border-line bg-sunken p-0.5">
               {FILTERS.map((f) => {
                 const active = filter === f;
                 return (
@@ -181,7 +191,7 @@ export default function Invitations() {
                     )}
                   >
                     {f !== 'all' && <span className={cn('h-1.5 w-1.5 rounded-full', STATUS[f].dot)} aria-hidden />}
-                    {f === 'all' ? 'All' : STATUS[f].label}
+                    {f === 'all' ? t('All') : t(STATUS[f].label)}
                     {invitations.isSuccess ? (
                       <span className={cn('tabular text-[12px]', active ? 'text-ink-2' : 'text-ink-3')}>{counts[f]}</span>
                     ) : (
@@ -201,8 +211,8 @@ export default function Invitations() {
                 setQuery(e.target.value);
                 setPage(0);
               }}
-              placeholder="Search email, phone or sender"
-              aria-label="Search invitations"
+              placeholder={t('Search email, phone or sender')}
+              aria-label={t('Search invitations')}
               className="h-9 ps-9"
             />
           </div>
@@ -216,11 +226,11 @@ export default function Invitations() {
           <EmptyState
             className="border-t border-line"
             icon={MailPlus}
-            title="No invitations yet"
-            description="Invite teammates to your workspace. Every invitation you send is tracked here, from pending to accepted."
+            title={t('No invitations yet')}
+            description={t('Invite teammates to your workspace. Every invitation you send is tracked here, from pending to accepted.')}
             action={
               <Button icon={<UserPlus className="h-4 w-4" />} onClick={() => setInviteOpen(true)}>
-                Invite people
+                {t('Invite people')}
               </Button>
             }
           />
@@ -228,11 +238,11 @@ export default function Invitations() {
           <EmptyState
             className="border-t border-line"
             icon={Search}
-            title={query.trim() ? 'No matching invitations' : `No ${filterLabel} invitations`}
-            description={query.trim() ? 'Try a different email, phone number or sender, or another status.' : 'Invitations with this status will appear here.'}
+            title={query.trim() ? t('No matching invitations') : t(EMPTY_TITLE[filter])}
+            description={query.trim() ? t('Try a different email, phone number or sender, or another status.') : t('Invitations with this status will appear here.')}
             action={
               <Button variant="secondary" size="sm" onClick={clearFilters}>
-                Show all invitations
+                {t('Show all invitations')}
               </Button>
             }
           />
@@ -243,11 +253,11 @@ export default function Invitations() {
             <Table>
               <THead>
                 <tr>
-                  <Th className="w-full">Email</Th>
-                  <Th className="hidden xl:table-cell">Phone</Th>
-                  <Th className="hidden md:table-cell">Role</Th>
-                  <Th className="hidden sm:table-cell">Status</Th>
-                  <Th className="text-end">Actions</Th>
+                  <Th className="w-full">{t('Email')}</Th>
+                  <Th className="hidden xl:table-cell">{t('Phone')}</Th>
+                  <Th className="hidden md:table-cell">{t('Role')}</Th>
+                  <Th className="hidden sm:table-cell">{t('Status')}</Th>
+                  <Th className="text-end">{t('Actions')}</Th>
                 </tr>
               </THead>
               <tbody>
@@ -260,27 +270,28 @@ export default function Invitations() {
                           {inv.email}
                         </p>
                         <p className="truncate text-[13px] text-ink-3">
-                          Sent {formatRelative(inv.created_at)}
-                          {inv.invited_by && <> by {inv.invited_by}</>}
+                          {inv.invited_by
+                            ? t('Sent {when} by {name}', { when: formatRelative(inv.created_at), name: inv.invited_by })
+                            : t('Sent {when}', { when: formatRelative(inv.created_at) })}
                         </p>
                         <p className="truncate text-[13px] text-ink-3 xl:hidden">
-                          <span className="tabular">{inv.phone || 'No phone'}</span>
-                          <span className="md:hidden"> · {ROLE_LABEL[role]}</span>
+                          <span className="tabular"><span dir="ltr">{formatPhone(inv.phone) || t('No phone')}</span></span>
+                          <span className="md:hidden"> · {roleLabel(role)}</span>
                         </p>
                         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 sm:hidden">
                           <Badge tone={STATUS[status].tone} dot>
-                            {STATUS[status].label}
+                            {t(STATUS[status].label)}
                           </Badge>
                           <span className="text-[12.5px] text-ink-3">{statusDetail(inv, status)}</span>
                         </div>
                       </Td>
-                      <Td className="hidden whitespace-nowrap tabular xl:table-cell">{inv.phone || '—'}</Td>
+                      <Td className="hidden whitespace-nowrap tabular xl:table-cell"><span dir="ltr">{formatPhone(inv.phone) || '—'}</span></Td>
                       <Td className="hidden md:table-cell">
-                        <Badge tone={ROLE_TONE[role]}>{ROLE_LABEL[role]}</Badge>
+                        <Badge tone={ROLE_TONE[role]}>{roleLabel(role)}</Badge>
                       </Td>
                       <Td className="hidden min-w-[11rem] sm:table-cell">
                         <Badge tone={STATUS[status].tone} dot>
-                          {STATUS[status].label}
+                          {t(STATUS[status].label)}
                         </Badge>
                         <p className="mt-1 text-[12.5px] leading-snug text-ink-3">{statusDetail(inv, status)}</p>
                       </Td>
@@ -292,9 +303,9 @@ export default function Invitations() {
                             className="px-2 sm:px-3"
                             icon={<Ban className="h-3.5 w-3.5" />}
                             onClick={() => setRevoking(inv)}
-                            aria-label={`Revoke invitation for ${inv.email}`}
+                            aria-label={t('Revoke invitation for {email}', { email: inv.email })}
                           >
-                            <span className="hidden sm:inline">Revoke</span>
+                            <span className="hidden sm:inline">{t('Revoke')}</span>
                           </Button>
                         ) : (
                           <span className="text-ink-3" aria-hidden>
@@ -307,17 +318,19 @@ export default function Invitations() {
                 })}
               </tbody>
             </Table>
-            <Pagination page={safePage} pageCount={pageCount} total={filtered.length} pageSize={PAGE_SIZE} onPage={setPage} noun="invitations" />
+            <Pagination page={safePage} pageCount={pageCount} total={filtered.length} pageSize={PAGE_SIZE} onPage={setPage} noun={t('invitations')} />
           </>
         )}
       </Card>
 
       <p className="mt-4 text-[12.5px] text-ink-3">
-        Accepted, expired and revoked invitations stay here as a record. People who accept appear in{' '}
-        <Link to="/people" className="font-medium text-primary underline-offset-4 hover:underline">
-          People
-        </Link>
-        .
+        {tNodes('Accepted, expired and revoked invitations stay here as a record. People who accept appear in {link}.', {
+          link: (
+            <Link to="/people" className="font-medium text-primary underline-offset-4 hover:underline">
+              {t('People')}
+            </Link>
+          ),
+        })}
       </p>
 
       <InviteDialog open={inviteOpen} onOpenChange={setInviteOpen} />
@@ -325,14 +338,15 @@ export default function Invitations() {
         open={!!revoking}
         onOpenChange={(o) => !o && setRevoking(null)}
         busy={revokeBusy}
-        title="Revoke this invitation?"
+        title={t('Revoke this invitation?')}
         description={
           <>
-            The link sent to <strong className="font-medium text-ink">{revoking?.email}</strong> will stop working immediately, so it can’t be used to create an
-            account. You can send them a new invitation at any time.
+            {tNodes('The link sent to {email} will stop working immediately, so it can’t be used to create an account. You can send them a new invitation at any time.', {
+              email: <strong className="font-medium text-ink">{revoking?.email}</strong>,
+            })}
           </>
         }
-        confirmLabel="Revoke invitation"
+        confirmLabel={t('Revoke invitation')}
         onConfirm={() => void revoke()}
       />
     </div>

@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n';
 import { tokenStore } from '@/lib/auth/tokens';
 import type { RefreshResponse } from './types';
 
@@ -30,6 +31,15 @@ export function buildUrl(path: string, query?: Query) {
   return `${BASE}${path}${s ? `?${s}` : ''}`;
 }
 
+/** 429 from app/rate_limit.py: the wait comes from Retry-After, so the message can be translated. */
+function tooManyRequests(retryAfter: string | null): string {
+  const seconds = Number(retryAfter);
+  if (!Number.isFinite(seconds) || seconds <= 0) return t('Too many requests. Please wait a moment and try again.');
+  if (seconds < 90) return t('Too many requests. Please try again in {n} seconds.', { n: Math.ceil(seconds) });
+  if (seconds < 5400) return t('Too many requests. Please try again in {n} minutes.', { n: Math.ceil(seconds / 60) });
+  return t('Too many requests. Please try again in {n} hours.', { n: Math.ceil(seconds / 3600) });
+}
+
 function messageFrom(body: unknown, status: number): string {
   if (body && typeof body === 'object' && 'detail' in body) {
     const detail = (body as { detail: unknown }).detail;
@@ -44,9 +54,9 @@ function messageFrom(body: unknown, status: number): string {
     }
   }
   if (status === 403) return "You don't have permission to do that.";
-  if (status === 404) return 'The requested item was not found.';
-  if (status >= 500) return 'The server ran into a problem. Please try again in a moment.';
-  return `Request failed (${status}).`;
+  if (status === 404) return /* i18n */ 'The requested item was not found.';
+  if (status >= 500) return /* i18n */ 'The server ran into a problem. Please try again in a moment.';
+  return t('Request failed ({status}).', { status });
 }
 
 async function parseBody(res: Response): Promise<unknown> {
@@ -111,7 +121,7 @@ async function request(path: string, opts: RequestOptions): Promise<Response> {
         res = await send();
       } else {
         tokenStore.notifyExpired();
-        throw new ApiError(401, 'Your session has expired. Please sign in again.');
+        throw new ApiError(401, /* i18n */ 'Your session has expired. Please sign in again.');
       }
     }
   } catch (err) {
@@ -123,7 +133,8 @@ async function request(path: string, opts: RequestOptions): Promise<Response> {
   if (!res.ok) {
     const body = await parseBody(res);
     if (res.status === 401 && auth) tokenStore.notifyExpired();
-    throw new ApiError(res.status, messageFrom(body, res.status), body);
+    const message = res.status === 429 ? tooManyRequests(res.headers.get('Retry-After')) : messageFrom(body, res.status);
+    throw new ApiError(res.status, message, body);
   }
   return res;
 }
@@ -166,7 +177,7 @@ export async function streamEvents<T>(path: string, opts: RequestOptions, onEven
 /** Multipart upload via XHR so the transfer phase can report byte progress. */
 export function uploadFile<T>(path: string, file: File, onProgress: (fraction: number) => void): Promise<T> {
   const attempt = () =>
-    new Promise<{ status: number; body: unknown }>((resolve, reject) => {
+    new Promise<{ status: number; body: unknown; retryAfter: string | null }>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', buildUrl(path));
       const token = tokenStore.get()?.access_token;
@@ -182,7 +193,7 @@ export function uploadFile<T>(path: string, file: File, onProgress: (fraction: n
         } catch {
           /* keep text */
         }
-        resolve({ status: xhr.status, body });
+        resolve({ status: xhr.status, body, retryAfter: xhr.getResponseHeader('Retry-After') });
       };
       xhr.onerror = () => reject(new ApiError(0, NETWORK_MESSAGE));
       const form = new FormData();
@@ -198,14 +209,16 @@ export function uploadFile<T>(path: string, file: File, onProgress: (fraction: n
     }
     if (result.status === 401) tokenStore.notifyExpired();
     if (result.status < 200 || result.status >= 300) {
-      throw new ApiError(result.status, messageFrom(result.body, result.status), result.body);
+      const message = result.status === 429 ? tooManyRequests(result.retryAfter) : messageFrom(result.body, result.status);
+      throw new ApiError(result.status, message, result.body);
     }
     return result.body as T;
   })();
 }
 
+/** A message for the user, in their language: fixed messages from this app and the server are
+ * translated through lib/i18n/ar.ts; anything else (with names or numbers in it) shows as sent. */
 export function errorMessage(err: unknown): string {
-  if (err instanceof ApiError) return err.message;
-  if (err instanceof Error) return err.message;
-  return 'Something went wrong.';
+  if (err instanceof Error) return t(err.message);
+  return t('Something went wrong.');
 }

@@ -30,7 +30,7 @@ if urlparse(TEST_DATABASE_URL).hostname not in ("localhost", "127.0.0.1", "::1")
 # Before any app import, so the connection pool binds to the test database (see test_invitations.py).
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 for name, value in {"SUPABASE_URL": "http://127.0.0.1:9", "SUPABASE_KEY": "test-anon-key",
-                    "SUPABASE_SERVICE_ROLE_KEY": "test-service-key", "PINECONE_API_KEY": "test-pinecone-key"}.items():
+                    "SUPABASE_SERVICE_ROLE_KEY": "test-service-key", "PINECONE_API_KEY": "test-pinecone-key", "RATE_LIMITS_ENABLED": "false"}.items():
     os.environ[name] = value
 # Pinecone connects at import time; these endpoints never touch it. Same stub as test_invitations.py,
 # and only when no other test module installed one first.

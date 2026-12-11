@@ -1,3 +1,4 @@
+import { t, tn, tNodes } from '@/lib/i18n';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowUp, BookOpen, CalendarDays, Check, Copy, HeartPulse, RotateCw, SquarePen, TrendingUp, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/cn';
@@ -17,10 +18,10 @@ import type { PreviousTurn } from '@/lib/api/types';
 const MAX_LENGTH = 1000;
 
 const SUGGESTIONS: { icon: LucideIcon; topic: string; question: string }[] = [
-  { icon: CalendarDays, topic: 'Leave', question: 'How many annual leave days am I entitled to each year?' },
-  { icon: HeartPulse, topic: 'Benefits', question: 'What health insurance benefits does the company provide?' },
-  { icon: TrendingUp, topic: 'Performance', question: 'How does the performance review process work?' },
-  { icon: BookOpen, topic: 'Policies', question: 'What should I know about the code of conduct?' },
+  { icon: CalendarDays, topic: /* i18n */ 'Leave', question: /* i18n */ 'How many annual leave days am I entitled to each year?' },
+  { icon: HeartPulse, topic: /* i18n */ 'Benefits', question: /* i18n */ 'What health insurance benefits does the company provide?' },
+  { icon: TrendingUp, topic: /* i18n */ 'Performance', question: /* i18n */ 'How does the performance review process work?' },
+  { icon: BookOpen, topic: /* i18n */ 'Policies', question: /* i18n */ 'What should I know about the code of conduct?' },
 ];
 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
@@ -40,7 +41,7 @@ function CopyButton({ text }: { text: string }) {
         }
       }}
       className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-[12px] text-ink-3 hover:bg-ink/5 hover:text-ink"
-      aria-label={done ? 'Copied' : 'Copy answer'}
+      aria-label={done ? t('Copied') : t('Copy answer')}
     >
       {done ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
       <span className="hidden sm:inline">{done ? 'Copied' : 'Copy'}</span>
@@ -118,11 +119,11 @@ function MessageView({
       <div className="flex gap-3 animate-fade-up">
         <AssistantAvatar />
         <div className="w-full max-w-[85%] rounded-2xl rounded-ss-md border border-danger/20 bg-danger-soft/60 px-4 py-3 sm:max-w-[75%]">
-          <p className="text-[14px] font-medium text-ink">The assistant couldn’t answer that</p>
+          <p className="text-[14px] font-medium text-ink">{t('The assistant couldn’t answer that')}</p>
           <p className="mt-0.5 text-[13.5px] text-ink-2">{msg.content}</p>
           {onRetry && (
             <Button variant="secondary" size="sm" className="mt-3" onClick={onRetry} loading={retrying} icon={<RotateCw className="h-3.5 w-3.5" />}>
-              Try again
+              {t('Try again')}
             </Button>
           )}
         </div>
@@ -266,7 +267,7 @@ export default function Assistant() {
       } catch (err) {
         const content =
           err instanceof ApiError && err.status >= 500
-            ? 'Something went wrong while preparing an answer. Please try again — if it keeps happening, your company may not have uploaded any documents yet.'
+            ? t('Something went wrong while preparing an answer. Please try again — if it keeps happening, your company may not have uploaded any documents yet.')
             : errorMessage(err);
         if (mounted.current) setStreaming(null);
         update((c) => ({
@@ -314,13 +315,13 @@ export default function Assistant() {
     <div className="-mx-4 -mb-16 -mt-8 flex h-[calc(100dvh-60px)] flex-col sm:-mx-6 lg:-mx-10">
       <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-6 lg:px-10">
         <div className="min-w-0">
-          <h1 className="font-sans text-[15px] font-semibold tracking-normal text-ink">HR Assistant</h1>
-          <p className="truncate text-[12.5px] text-ink-3">
-            {empty ? 'Answers come from your company’s HR documents' : `${convo.messages.filter((m) => m.role === 'user').length} questions in this conversation`}
+          <h1 className="font-sans text-[15px] font-semibold tracking-normal text-ink">{t('HR Assistant')}</h1>
+          <p className="line-clamp-2 text-[12.5px] text-ink-3">
+            {empty ? t('Answers come from your company’s HR documents. HR and administrators can see the questions you ask.') : tn(convo.messages.filter((m) => m.role === 'user').length, '{n} question in this conversation', '{n} questions in this conversation')}
           </p>
         </div>
         <Button variant="secondary" size="sm" onClick={newConversation} disabled={empty || pending} icon={<SquarePen className="h-3.5 w-3.5" />}>
-          New conversation
+          {t('New conversation')}
         </Button>
       </div>
 
@@ -335,24 +336,24 @@ export default function Assistant() {
         <div className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6">
           {empty ? (
             <div className="pt-[6vh]">
-              <p className="eyebrow">Ask Leadger</p>
+              <p className="eyebrow">{t('Ask Leadger')}</p>
               <h2 className="mt-3 text-[30px] leading-tight text-ink sm:text-[36px]">
-                {greeting()}, {firstName(user.full_name)}.
+                {t('{greeting}, {name}.', { greeting: greeting(), name: firstName(user.full_name) })}
               </h2>
               <p className="mt-2 max-w-lg text-[15px] text-ink-2">
-                Ask anything about leave, benefits, performance reviews or company policy. Answers are drawn from the documents your HR team has published.
+                {t('Ask anything about leave, benefits, performance reviews or company policy. Answers are drawn from the documents your HR team has published.')}
               </p>
               <div className="mt-8 grid gap-3 sm:grid-cols-2">
                 {SUGGESTIONS.map((s) => (
                   <button
                     key={s.question}
-                    onClick={() => void ask(s.question)}
+                    onClick={() => void ask(t(s.question))}
                     className="group flex items-start gap-3 rounded-xl border border-line bg-surface p-4 text-start shadow-card transition-colors hover:border-primary/30 hover:bg-primary-soft/40"
                   >
                     <s.icon className="mt-0.5 h-4 w-4 shrink-0 text-ink-3 group-hover:text-primary" aria-hidden />
                     <span>
-                      <span className="eyebrow block">{s.topic}</span>
-                      <span className="mt-1 block text-[14px] leading-snug text-ink">{s.question}</span>
+                      <span className="eyebrow block">{t(s.topic)}</span>
+                      <span className="mt-1 block text-[14px] leading-snug text-ink">{t(s.question)}</span>
                     </span>
                   </button>
                 ))}
@@ -400,7 +401,7 @@ export default function Assistant() {
             )}
           >
             <label htmlFor="question" className="sr-only">
-              Ask a question
+              {t('Ask a question')}
             </label>
             <textarea
               id="question"
@@ -409,21 +410,26 @@ export default function Assistant() {
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={onKeyDown}
-              placeholder="Ask about a policy, benefit or procedure…"
+              placeholder={t('Ask about a policy, benefit or procedure…')}
               className="max-h-[180px] min-h-[40px] flex-1 resize-none bg-transparent py-2 text-[15px] leading-relaxed text-ink placeholder:text-ink-3 focus:outline-none"
               autoFocus
               aria-describedby="composer-hint"
             />
-            <Button type="submit" size="icon" className="h-10 w-10 shrink-0 rounded-xl" disabled={!draft.trim() || pending || tooLong} aria-label="Send question">
+            <Button type="submit" size="icon" className="h-10 w-10 shrink-0 rounded-xl" disabled={!draft.trim() || pending || tooLong} aria-label={t('Send question')}>
               <ArrowUp className="h-[18px] w-[18px]" />
             </Button>
           </div>
           <p id="composer-hint" className="mt-2 flex justify-between gap-3 px-1 text-2xs text-ink-3">
             <span>
-              <kbd className="font-mono">Enter</kbd> to send · <kbd className="font-mono">Shift + Enter</kbd> for a new line
+              {tNodes('{enter} to send · {shiftEnter} for a new line', {
+                enter: <kbd className="font-mono">Enter</kbd>,
+                shiftEnter: <kbd className="font-mono">Shift + Enter</kbd>,
+              })}
             </span>
             <span className={cn('tabular', tooLong ? 'text-danger' : draft.length > MAX_LENGTH * 0.8 ? '' : 'hidden sm:inline')}>
-              {tooLong ? `${draft.length - MAX_LENGTH} characters over the limit` : 'Answers may need confirming with HR for your situation.'}
+              {tooLong
+                ? tn(draft.length - MAX_LENGTH, '{n} character over the limit', '{n} characters over the limit')
+                : t('Answers may need confirming with HR for your situation.')}
             </span>
           </p>
         </form>

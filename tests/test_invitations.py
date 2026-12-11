@@ -42,6 +42,7 @@ for name, value in {
     "SUPABASE_KEY": "test-anon-key",
     "SUPABASE_SERVICE_ROLE_KEY": "test-service-key",
     "PINECONE_API_KEY": "test-pinecone-key",
+    "RATE_LIMITS_ENABLED": "false",
     "SMTP_USER": "",
     "SMTP_PASSWORD": "",
 }.items():

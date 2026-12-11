@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n';
 import { forwardRef, useId, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { ChevronDown, Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/lib/cn';
@@ -21,7 +22,7 @@ export function Field({ label, hint, error, optional, children, className }: Fie
     <div className={cn('space-y-1.5', className)}>
       <label htmlFor={id} className="flex items-baseline justify-between text-[13px] font-medium text-ink">
         {label}
-        {optional && <span className="text-2xs font-normal text-ink-3">Optional</span>}
+        {optional && <span className="text-2xs font-normal text-ink-3">{t('Optional')}</span>}
       </label>
       {children({ id, 'aria-invalid': error ? true : undefined, 'aria-describedby': describedBy })}
       {error ? (
@@ -62,7 +63,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HT
         type="button"
         onClick={() => setShow((s) => !s)}
         className="absolute inset-y-0 end-0 flex w-10 items-center justify-center rounded-e-lg text-ink-3 hover:text-ink"
-        aria-label={show ? 'Hide password' : 'Show password'}
+        aria-label={show ? t('Hide password') : t('Show password')}
         aria-pressed={show}
       >
         {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}

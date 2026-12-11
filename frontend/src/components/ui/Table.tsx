@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n';
 import type { HTMLAttributes, ReactNode, TdHTMLAttributes, ThHTMLAttributes } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/cn';
@@ -46,19 +47,19 @@ export function Pagination({
   const from = page * pageSize + 1;
   const to = Math.min(total, (page + 1) * pageSize);
   return (
-    <nav className="flex items-center justify-between gap-3 border-t border-line px-5 py-3 text-[13px] text-ink-3" aria-label="Pagination">
+    <nav className="flex items-center justify-between gap-3 border-t border-line px-5 py-3 text-[13px] text-ink-3" aria-label={t('Pagination')}>
       <span className="tabular">
-        {from}–{to} of {total} {noun}
+        {t('{from}–{to} of {total} {noun}', { from, to, total, noun: noun ?? '' })}
       </span>
       {pageCount > 1 && (
         <div className="flex items-center gap-1">
-          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => onPage(page - 1)} disabled={page === 0} aria-label="Previous page">
+          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => onPage(page - 1)} disabled={page === 0} aria-label={t('Previous page')}>
             <ChevronLeft className="h-4 w-4 rtl:rotate-180" />
           </Button>
           <span className="tabular px-1">
             {page + 1} / {pageCount}
           </span>
-          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => onPage(page + 1)} disabled={page >= pageCount - 1} aria-label="Next page">
+          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => onPage(page + 1)} disabled={page >= pageCount - 1} aria-label={t('Next page')}>
             <ChevronRight className="h-4 w-4 rtl:rotate-180" />
           </Button>
         </div>

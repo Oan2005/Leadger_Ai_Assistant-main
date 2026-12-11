@@ -7,6 +7,7 @@ import time
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 
+from app.rate_limit import limit_chat
 from fastapi import Body
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -263,6 +264,7 @@ def employee_chat(
     started: float = Depends(request_started),  # first, so the clock starts before anything else
     question_vector: Future | None = Depends(start_question_embedding),  # must precede current_user
     current_user=Depends(get_current_user),
+    _rate_limit: None = Depends(limit_chat),
     context: ChatContext | None = Body(None),
 ):
     session_id = session_id or str(uuid.uuid4())
@@ -321,6 +323,7 @@ def employee_chat_stream(
     started: float = Depends(request_started),  # first, so the clock starts before anything else
     question_vector: Future | None = Depends(start_question_embedding),  # must precede current_user
     current_user=Depends(get_current_user),
+    _rate_limit: None = Depends(limit_chat),
     context: ChatContext | None = Body(None),
 ):
     """Server-Sent Events: `delta` events carry answer text as it is generated,

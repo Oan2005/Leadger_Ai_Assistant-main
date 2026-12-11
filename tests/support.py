@@ -24,6 +24,8 @@ os.environ.update({
     "OPENROUTER_API_KEY": "test-openai-key",
     "SMTP_USER": "",
     "SMTP_PASSWORD": "",
+    # Every test signs in as the same few users; app/rate_limit.py is tested on its own.
+    "RATE_LIMITS_ENABLED": "false",
 })
 
 

@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n';
 import { lazy, Suspense } from 'react';
 import { createBrowserRouter, Outlet, RouterProvider } from 'react-router-dom';
 import { HomeRedirect, PublicOnly, RequireAuth, RequireRole } from '@/lib/auth/guards';
@@ -6,6 +7,8 @@ import { FullPageLoader, Spinner } from '@/components/ui/Spinner';
 import SignIn from '@/pages/auth/SignIn';
 import Register from '@/pages/auth/Register';
 import AcceptInvite from '@/pages/auth/AcceptInvite';
+import ForgotPassword from '@/pages/auth/ForgotPassword';
+import ResetPassword from '@/pages/auth/ResetPassword';
 import Assistant from '@/pages/Assistant';
 import Profile from '@/pages/Profile';
 import MyHrRequests from '@/pages/MyHrRequests';
@@ -22,7 +25,7 @@ const HrInbox = lazy(() => import('@/pages/admin/HrInbox'));
 function PageFallback() {
   return (
     <div className="flex justify-center py-24 text-primary">
-      <Spinner label="Loading page" />
+      <Spinner label={t('Loading page')} />
     </div>
   );
 }
@@ -33,8 +36,11 @@ const router = createBrowserRouter([
     children: [
       { path: '/sign-in', element: <SignIn /> },
       { path: '/register', element: <Register /> },
+      { path: '/forgot-password', element: <ForgotPassword /> },
     ],
   },
+  // Opened from the reset email, signed in or not.
+  { path: '/reset-password', element: <ResetPassword /> },
   // The backend's invitation email links to /company/invite/validate?token=…, so both paths open the same page.
   { path: '/invite', element: <AcceptInvite /> },
   { path: '/company/invite/validate', element: <AcceptInvite /> },

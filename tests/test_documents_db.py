@@ -25,6 +25,7 @@ if urlparse(TEST_DATABASE_URL).hostname not in ("localhost", "127.0.0.1", "::1")
     raise RuntimeError("TEST_DATABASE_URL must point at a local database: this suite drops and recreates tables.")
 
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+os.environ["RATE_LIMITS_ENABLED"] = "false"
 if "app.RAG.vector_database.pinecone_client" not in sys.modules:
     _pinecone_stub = types.ModuleType("app.RAG.vector_database.pinecone_client")
     _pinecone_stub.pc = mock.MagicMock()

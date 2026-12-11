@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n';
 import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
@@ -24,7 +25,7 @@ export default function SignIn() {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const next = { email: emailError(email), password: password ? undefined : 'Enter your password.' };
+    const next = { email: emailError(email), password: password ? undefined : t('Enter your password.') };
     setErrors(next);
     if (hasErrors(next)) return;
 
@@ -44,13 +45,13 @@ export default function SignIn() {
 
   return (
     <AuthLayout>
-      <AuthHeading eyebrow="Welcome back" title="Sign in to Leadger" description="Use the email and password for your company workspace." />
+      <AuthHeading eyebrow={t('Welcome back')} title={t('Sign in to Leadger')} description={t('Use the email and password for your company workspace.')} />
 
       <form onSubmit={onSubmit} noValidate className="space-y-5">
-        {notice && !serverError && <Alert tone="info">{notice}</Alert>}
+        {notice && !serverError && <Alert tone="info">{t(notice)}</Alert>}
         {serverError && <Alert tone="error">{serverError}</Alert>}
 
-        <Field label="Work email" error={errors.email}>
+        <Field label={t('Work email')} error={errors.email}>
           {(p) => (
             <Input
               {...p}
@@ -59,36 +60,47 @@ export default function SignIn() {
               autoFocus={!email}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@company.com"
+              placeholder={t('name@company.com')}
             />
           )}
         </Field>
 
-        <Field label="Password" error={errors.password}>
-          {(p) => (
-            <PasswordInput
-              {...p}
-              autoComplete="current-password"
-              autoFocus={!!email}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          )}
-        </Field>
+        <div>
+          <Field label={t('Password')} error={errors.password}>
+            {(p) => (
+              <PasswordInput
+                {...p}
+                autoComplete="current-password"
+                autoFocus={!!email}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            )}
+          </Field>
+          <div className="mt-1.5 text-end">
+            <Link
+              to="/forgot-password"
+              state={{ email: email.trim() }}
+              className="text-[13px] font-medium text-primary underline-offset-4 hover:underline"
+            >
+              {t('Forgot password?')}
+            </Link>
+          </div>
+        </div>
 
         <Button type="submit" size="lg" className="w-full" loading={busy} icon={!busy && <ArrowRight className="h-4 w-4 rtl:rotate-180" />}>
-          {busy ? 'Signing in…' : 'Sign in'}
+          {busy ? t('Signing in…') : t('Sign in')}
         </Button>
       </form>
 
       <div className="mt-8 space-y-2 border-t border-line pt-6 text-[13.5px] text-ink-3">
         <p>
-          New to Leadger?{' '}
+          {t('New to Leadger?')}{' '}
           <Link to="/register" className="font-medium text-primary underline-offset-4 hover:underline">
-            Register your company
+            {t('Register your company')}
           </Link>
         </p>
-        <p>Joining a team? Open the invitation link from your email to create your account.</p>
+        <p>{t('Joining a team? Open the invitation link from your email to create your account.')}</p>
       </div>
     </AuthLayout>
   );

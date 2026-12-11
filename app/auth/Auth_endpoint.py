@@ -1,4 +1,5 @@
 from app.auth.user_auth import caller_profile
+from app.rate_limit import limit_auth
 from fastapi import APIRouter,Depends,HTTPException
 from app.features.invitation.routes import create_invite_from_admin, validate_invitation, require_usable_invitation
 from app.auth.user_auth import require_admin
@@ -50,7 +51,8 @@ def _rollback_signup(user_id, company_id, namespace_created: bool) -> None:
             logger.exception("Failed to rollback company: %s", company_id)
 @auth_router.post(
     "/signup/invited",
-    response_model=InvitedSignupResponse
+    response_model=InvitedSignupResponse,
+    dependencies=[Depends(limit_auth)],
 )
 def sign_up_invited(data: InvitedSignupRequest):
     try:
@@ -128,7 +130,8 @@ def sign_up_invited(data: InvitedSignupRequest):
         )
 @auth_router.post(
     "/signin",
-    response_model=SignInResponse
+    response_model=SignInResponse,
+    dependencies=[Depends(limit_auth)],
 )
 def login(data: SignInRequest):
     try:
@@ -179,7 +182,7 @@ def login(data: SignInRequest):
             detail="Unable to complete sign in."
         )
 
-@auth_router.post("/signup", response_model=SignUpResponse)
+@auth_router.post("/signup", response_model=SignUpResponse, dependencies=[Depends(limit_auth)])
 def sign_up(data: SignUpRequest):
 
     user_id = None

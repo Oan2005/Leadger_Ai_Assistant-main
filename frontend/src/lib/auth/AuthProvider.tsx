@@ -49,13 +49,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(
-    () => tokenStore.onExpired(() => endLocalSession('Your session expired. Please sign in again.')),
+    () => tokenStore.onExpired(() => endLocalSession(/* i18n */ 'Your session expired. Please sign in again.')),
     [endLocalSession],
   );
 
   // Signed into Supabase but no application user row (e.g. the account was removed).
   useEffect(() => {
-    if (hasSession && me.isSuccess && !me.data) endLocalSession('Your account is no longer available in this workspace.');
+    if (hasSession && me.isSuccess && !me.data) endLocalSession(/* i18n */ 'Your account is no longer available in this workspace.');
   }, [hasSession, me.isSuccess, me.data, endLocalSession]);
 
   const signIn = useCallback(
@@ -64,7 +64,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       tokenStore.set({ access_token: res.access_token, refresh_token: res.refresh_token, user_id: res.user_id });
       try {
         const user = await authApi.me();
-        if (!user) throw new ApiError(403, 'Your account is not available in any workspace.');
+        if (!user) throw new ApiError(403, /* i18n */ 'Your account is not available in any workspace.');
         qc.setQueryData(ME_KEY, user);
         setSessionNotice(null);
         setHasSession(true);

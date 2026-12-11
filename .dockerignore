@@ -1,0 +1,24 @@
+# Secrets never go into the image: pass them at runtime (docker run --env-file .env, or the host's secrets).
+.env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
+
+.git
+.gitignore
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.venv
+venv
+
+frontend/node_modules
+frontend/dist
+frontend/*.tsbuildinfo
+
+tests
+data
+docs
+*.md
+!frontend/README.md

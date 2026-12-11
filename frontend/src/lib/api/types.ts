@@ -162,5 +162,16 @@ export interface CompanyAnalytics {
   topics: CountByLabel[];
   questionsOverTime: DailyCount[];
 }
-export interface RecentActivity { conversation_id: string; employee: string; topic: string | null; created_at: string }
+export interface RecentActivity {
+  conversation_id: string;
+  employee: string;
+  role: Role | null;
+  /** Null until the turn's background analysis has run. */
+  topic: string | null;
+  created_at: string;
+  question: string;
+  answer: string;
+  /** 0–1, as shown to the employee; null for older turns. */
+  confidence: number | null;
+}
 export interface DashboardData extends CompanyAnalytics { recentActivity: RecentActivity[] }

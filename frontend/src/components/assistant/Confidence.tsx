@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n';
 import { cn } from '@/lib/cn';
 
 export interface ConfidenceLevel {
@@ -9,9 +10,9 @@ export interface ConfidenceLevel {
 
 // Bands follow the scale the assistant is instructed to use in app/RAG/vector_database/llm_response/LLM.py.
 export function confidenceLevel(c: number): ConfidenceLevel {
-  if (c >= 0.7) return { level: 3, label: 'Well supported', hint: 'Clearly backed by your company’s documents.', tone: 'accent' };
-  if (c >= 0.4) return { level: 2, label: 'Partly supported', hint: 'Some details may need confirming with HR.', tone: 'warn' };
-  return { level: 1, label: 'Not found in documents', hint: 'Your company’s documents may not cover this. Consider contacting HR.', tone: 'neutral' };
+  if (c >= 0.7) return { level: 3, label: t('Well supported'), hint: t('Clearly backed by your company’s documents.'), tone: 'accent' };
+  if (c >= 0.4) return { level: 2, label: t('Partly supported'), hint: t('Some details may need confirming with HR.'), tone: 'warn' };
+  return { level: 1, label: t('Not found in documents'), hint: t('Your company’s documents may not cover this. Consider contacting HR.'), tone: 'neutral' };
 }
 
 const fill = { accent: 'bg-accent', warn: 'bg-warn', neutral: 'bg-ink-3' };

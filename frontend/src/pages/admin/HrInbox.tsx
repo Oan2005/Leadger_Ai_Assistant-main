@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n';
 import { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Inbox } from 'lucide-react';
@@ -17,7 +18,7 @@ import { HR_STATUS } from '@/pages/MyHrRequests';
 
 type Filter = 'all' | HrRequestStatus;
 const FILTERS: Filter[] = ['open', 'answered', 'closed', 'all'];
-const FILTER_LABEL: Record<Filter, string> = { open: 'Open', answered: 'Answered', closed: 'Closed', all: 'All' };
+const FILTER_LABEL: Record<Filter, string> = { open: /* i18n */ 'Open', answered: /* i18n */ 'Answered', closed: /* i18n */ 'Closed', all: /* i18n */ 'All' };
 
 function RequestItem({ item }: { item: HrQueueItem }) {
   const toast = useToast();
@@ -31,10 +32,10 @@ function RequestItem({ item }: { item: HrQueueItem }) {
     try {
       if (action === 'reply') await hrRequestsApi.reply(item.request_id, reply.trim());
       else await hrRequestsApi.close(item.request_id);
-      toast.success(action === 'reply' ? 'Reply sent' : 'Request closed', `${item.asker_name ?? item.asker_email} can see it under My HR requests.`);
+      toast.success(action === 'reply' ? t('Reply sent') : t('Request closed'), t('{name} can see it under My HR requests.', { name: item.asker_name ?? item.asker_email }));
       setReply('');
     } catch (err) {
-      toast.error(action === 'reply' ? 'Couldn’t send the reply' : 'Couldn’t close the request', errorMessage(err));
+      toast.error(action === 'reply' ? t('Couldn’t send the reply') : t('Couldn’t close the request'), errorMessage(err));
       if (!(err instanceof ApiError && (err.status === 404 || err.status === 409))) return;
     } finally {
       setBusy(null);
@@ -52,7 +53,7 @@ function RequestItem({ item }: { item: HrQueueItem }) {
           </p>
         </div>
         <Badge tone={status.tone} dot>
-          {item.status === 'open' ? 'Open' : status.label}
+          {item.status === 'open' ? t('Open') : t(status.label)}
         </Badge>
       </div>
 
@@ -62,7 +63,7 @@ function RequestItem({ item }: { item: HrQueueItem }) {
 
       {item.assistant_answer && (
         <details className="mt-3 rounded-lg border border-line px-4 py-2.5">
-          <summary className="cursor-pointer text-[13px] font-medium text-ink-2">What the assistant answered</summary>
+          <summary className="cursor-pointer text-[13px] font-medium text-ink-2">{t('What the assistant answered')}</summary>
           <p className="mt-2 whitespace-pre-wrap break-words text-[13.5px] text-ink-2" dir="auto">
             {item.assistant_answer}
           </p>
@@ -72,7 +73,7 @@ function RequestItem({ item }: { item: HrQueueItem }) {
       {item.status === 'open' ? (
         <div className="mt-3">
           <label htmlFor={`reply-${item.request_id}`} className="sr-only">
-            Reply to {item.asker_name || item.asker_email}
+            {t('Reply to {name}', { name: item.asker_name || item.asker_email })}
           </label>
           <textarea
             id={`reply-${item.request_id}`}
@@ -81,23 +82,26 @@ function RequestItem({ item }: { item: HrQueueItem }) {
             maxLength={8000}
             rows={3}
             dir="auto"
-            placeholder="Write a reply the employee will see…"
+            placeholder={t('Write a reply the employee will see…')}
             className="block w-full resize-y rounded-lg border border-line-strong bg-surface px-3 py-2 text-[14.5px] text-ink placeholder:text-ink-3 focus:border-primary focus:outline-none focus:ring-[3px] focus:ring-primary/15"
           />
           <div className="mt-2.5 flex flex-wrap gap-2">
             <Button size="sm" onClick={() => void handle('reply')} loading={busy === 'reply'} disabled={!reply.trim() || busy !== null}>
-              Send reply
+              {t('Send reply')}
             </Button>
             <Button size="sm" variant="secondary" onClick={() => void handle('close')} loading={busy === 'close'} disabled={busy !== null}>
-              Close without reply
+              {t('Close without reply')}
             </Button>
           </div>
         </div>
       ) : (
         <div className="mt-3 rounded-lg border border-line bg-sunken px-4 py-3">
           <p className="eyebrow">
-            {item.status === 'answered' ? 'Reply' : 'Closed'}
-            {item.handled_by_name ? ` by ${item.handled_by_name}` : ''} · {formatRelative(item.handled_at)}
+            {(() => {
+              const vars = { name: item.handled_by_name, when: formatRelative(item.handled_at) };
+              if (item.status === 'answered') return item.handled_by_name ? t('Reply by {name} · {when}', vars) : t('Reply · {when}', vars);
+              return item.handled_by_name ? t('Closed by {name} · {when}', vars) : t('Closed · {when}', vars);
+            })()}
           </p>
           {item.hr_reply && (
             <p className="mt-1.5 whitespace-pre-wrap break-words text-[14px] text-ink" dir="auto">
@@ -125,12 +129,12 @@ export default function HrInbox() {
   return (
     <div className="mx-auto max-w-4xl">
       <PageHeader
-        eyebrow="Workspace"
-        title="HR inbox"
-        description="Questions employees sent to HR from the assistant, usually because your documents don’t cover them. Replies appear on the employee’s My HR requests page."
+        eyebrow={t('Workspace')}
+        title={t('HR inbox')}
+        description={t('Questions employees sent to HR from the assistant, usually because your documents don’t cover them. Replies appear on the employee’s My HR requests page.')}
       />
 
-      <div role="group" aria-label="Filter by status" className="mb-4 inline-flex gap-0.5 rounded-lg border border-line bg-sunken p-0.5">
+      <div role="group" aria-label={t('Filter by status')} className="mb-4 inline-flex gap-0.5 rounded-lg border border-line bg-sunken p-0.5">
         {FILTERS.map((f) => {
           const active = filter === f;
           return (
@@ -144,7 +148,7 @@ export default function HrInbox() {
                 active ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink',
               )}
             >
-              {FILTER_LABEL[f]}
+              {t(FILTER_LABEL[f])}
               {queue.isSuccess && <span className={cn('tabular text-[12px]', active ? 'text-ink-2' : 'text-ink-3')}>{counts[f]}</span>}
             </button>
           );
@@ -152,7 +156,7 @@ export default function HrInbox() {
       </div>
 
       {queue.isPending ? (
-        <div className="space-y-3" aria-busy="true" aria-label="Loading requests">
+        <div className="space-y-3" aria-busy="true" aria-label={t('Loading requests')}>
           {Array.from({ length: 3 }).map((_, i) => (
             <Skeleton key={i} className="h-36 w-full rounded-xl" />
           ))}
@@ -165,11 +169,11 @@ export default function HrInbox() {
         <Card>
           <EmptyState
             icon={Inbox}
-            title={filter === 'open' ? 'No open requests' : `No ${FILTER_LABEL[filter].toLowerCase()} requests`}
+            title={filter === 'open' ? t('No open requests') : filter === 'answered' ? t('No answered requests') : filter === 'closed' ? t('No closed requests') : t('No requests yet')}
             description={
               filter === 'open'
-                ? 'When an employee sends a question to HR from the assistant, it appears here.'
-                : 'Requests with this status will appear here.'
+                ? t('When an employee sends a question to HR from the assistant, it appears here.')
+                : t('Requests with this status will appear here.')
             }
           />
         </Card>

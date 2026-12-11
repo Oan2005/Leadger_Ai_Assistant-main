@@ -11,6 +11,7 @@ import logging
 from typing import Literal
 from uuid import UUID
 
+from app.rate_limit import limit_hr_request
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
@@ -56,7 +57,7 @@ def _caller(current_user) -> tuple[str, str]:
     return str(profile["company_id"]), str(profile["user_id"])
 
 
-@hr_requests_route.post("/hr-requests", status_code=201)
+@hr_requests_route.post("/hr-requests", status_code=201, dependencies=[Depends(limit_hr_request)])
 def file_request(body: NewRequest, current_user=Depends(get_current_user)):
     company_id, user_id = _caller(current_user)
     conversation_id = str(body.conversation_id) if body.conversation_id else None

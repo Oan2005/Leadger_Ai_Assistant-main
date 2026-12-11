@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n';
 import { cn } from '@/lib/cn';
 
 export function LogoMark({ className, inverted }: { className?: string; inverted?: boolean }) {
@@ -14,7 +15,7 @@ export function Logo({ className, inverted }: { className?: string; inverted?: b
   return (
     <span className={cn('inline-flex items-center gap-2.5', className)}>
       <LogoMark inverted={inverted} />
-      <span className={cn('font-serif text-[19px] font-semibold tracking-[-0.01em]', inverted ? 'text-primary-fg' : 'text-ink')}>Leadger</span>
+      <span className={cn('font-serif text-[19px] font-semibold tracking-[-0.01em]', inverted ? 'text-primary-fg' : 'text-ink')}>{t('Leadger')}</span>
     </span>
   );
 }

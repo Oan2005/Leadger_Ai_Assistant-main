@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n';
 import { cn } from '@/lib/cn';
 
 export function Spinner({ className, label }: { className?: string; label?: string }) {
@@ -16,7 +17,7 @@ export function Spinner({ className, label }: { className?: string; label?: stri
   );
 }
 
-export function FullPageLoader({ label = 'Loading your workspace…' }: { label?: string }) {
+export function FullPageLoader({ label = t('Loading your workspace…') }: { label?: string }) {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-canvas text-ink-2">
       <Spinner className="h-6 w-6 text-primary" />

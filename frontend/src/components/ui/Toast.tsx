@@ -1,3 +1,4 @@
+import { t as translate } from '@/lib/i18n';
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CheckCircle2, Info, X, XCircle } from 'lucide-react';
 import { cn } from '@/lib/cn';
@@ -57,10 +58,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             >
               <Icon className={cn('mt-0.5 h-4 w-4 shrink-0', iconTone[t.tone])} aria-hidden />
               <div className="min-w-0 flex-1 text-[13.5px]">
-                <p className="font-medium text-ink">{t.title}</p>
-                {t.description && <p className="mt-0.5 text-ink-3">{t.description}</p>}
+                <p className="font-medium text-ink">{translate(t.title)}</p>
+                {t.description && <p className="mt-0.5 text-ink-3">{translate(t.description)}</p>}
               </div>
-              <button onClick={() => dismiss(t.id)} className="-me-1 rounded p-1 text-ink-3 hover:text-ink" aria-label="Dismiss notification">
+              <button onClick={() => dismiss(t.id)} className="-me-1 rounded p-1 text-ink-3 hover:text-ink" aria-label={translate('Dismiss notification')}>
                 <X className="h-3.5 w-3.5" />
               </button>
             </div>

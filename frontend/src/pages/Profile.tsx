@@ -1,12 +1,14 @@
+import { t } from '@/lib/i18n';
+import { PhoneInput, phoneNumberError } from '@/components/ui/PhoneInput';
 import { useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { LogOut } from 'lucide-react';
 import { useAuth, useCurrentUser, ME_KEY } from '@/lib/auth/AuthProvider';
 import { peopleApi } from '@/lib/api/services';
 import { errorMessage } from '@/lib/api/client';
-import { ROLE_DESCRIPTION, ROLE_LABEL } from '@/lib/roles';
+import { roleDescription, roleLabel } from '@/lib/roles';
 import { companyName } from '@/lib/storage';
-import { hasErrors, phoneError, required, type Errors } from '@/lib/validation';
+import { hasErrors, required, type Errors } from '@/lib/validation';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Avatar } from '@/components/ui/Avatar';
@@ -31,7 +33,7 @@ export default function Profile() {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const next = { name: required(name, 'your name'), phone: phone.trim() ? phoneError(phone) : undefined };
+    const next = { name: required(name, /* i18n */ 'your name'), phone: phone.trim() ? phoneNumberError(phone) : undefined };
     setErrors(next);
     if (hasErrors(next) || !dirty) return;
     const body: { full_name?: string; phone?: string } = {};
@@ -51,7 +53,7 @@ export default function Profile() {
 
   return (
     <div className="mx-auto max-w-3xl">
-      <PageHeader eyebrow="Account" title="Profile" description="Your personal details in this workspace." />
+      <PageHeader eyebrow={t('Account')} title={t('Profile')} description={t('Your personal details in this workspace.')} />
 
       <Card>
         <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center">
@@ -61,33 +63,33 @@ export default function Profile() {
             <p className="truncate text-[14px] text-ink-3">{user.email}</p>
           </div>
           <Badge tone={role === 'admin' ? 'primary' : role === 'hr' ? 'violet' : 'accent'} dot>
-            {ROLE_LABEL[role]}
+            {roleLabel(role)}
           </Badge>
         </div>
         <dl className="grid gap-4 border-t border-line px-5 py-4 text-[13.5px] sm:grid-cols-2">
           <div>
-            <dt className="text-ink-3">Workspace</dt>
+            <dt className="text-ink-3">{t('Workspace')}</dt>
             <dd className="mt-0.5 text-ink">{workspace ?? 'Your company workspace'}</dd>
           </div>
           <div>
-            <dt className="text-ink-3">What you can do</dt>
-            <dd className="mt-0.5 text-ink">{ROLE_DESCRIPTION[role]}</dd>
+            <dt className="text-ink-3">{t('What you can do')}</dt>
+            <dd className="mt-0.5 text-ink">{roleDescription(role)}</dd>
           </div>
         </dl>
       </Card>
 
       <Card className="mt-6">
-        <CardHeader title="Personal details" description="Your email and role are managed by your workspace administrator." />
+        <CardHeader title={t('Personal details')} description={t('Your email and role are managed by your workspace administrator.')} />
         <form onSubmit={onSubmit} noValidate className="space-y-4 px-5 pb-5 pt-4">
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Full name" error={errors.name}>
+            <Field label={t('Full name')} error={errors.name}>
               {(p) => <Input {...p} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />}
             </Field>
-            <Field label="Phone" error={errors.phone} optional>
-              {(p) => <Input {...p} type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" />}
+            <Field label={t('Phone')} error={errors.phone} optional>
+              {(p) => <PhoneInput {...p} value={phone} onChange={setPhone} />}
             </Field>
           </div>
-          <Field label="Email">
+          <Field label={t('Email')}>
             {(p) => <Input {...p} value={user.email} disabled readOnly />}
           </Field>
           <div className="flex justify-end gap-2 pt-1">
@@ -101,11 +103,11 @@ export default function Profile() {
                 }}
                 disabled={busy}
               >
-                Discard
+                {t('Discard')}
               </Button>
             )}
             <Button type="submit" loading={busy} disabled={!dirty}>
-              Save changes
+              {t('Save changes')}
             </Button>
           </div>
         </form>
@@ -114,8 +116,8 @@ export default function Profile() {
       <Card className="mt-6">
         <div className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="text-[15px] font-semibold text-ink">Sign out</p>
-            <p className="text-[13px] text-ink-3">End your session on this device.</p>
+            <p className="text-[15px] font-semibold text-ink">{t('Sign out')}</p>
+            <p className="text-[13px] text-ink-3">{t('End your session on this device.')}</p>
           </div>
           <Button
             variant="secondary"
@@ -126,7 +128,7 @@ export default function Profile() {
               await signOut();
             }}
           >
-            Sign out
+            {t('Sign out')}
           </Button>
         </div>
       </Card>

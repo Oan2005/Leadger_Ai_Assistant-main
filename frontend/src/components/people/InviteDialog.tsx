@@ -1,3 +1,5 @@
+import { t, tNodes } from '@/lib/i18n';
+import { PhoneInput, phoneNumberError } from '@/components/ui/PhoneInput';
 import { useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, Copy, MailCheck } from 'lucide-react';
@@ -5,15 +7,16 @@ import { peopleApi } from '@/lib/api/services';
 import { qk } from '@/lib/queries';
 import { ApiError, errorMessage } from '@/lib/api/client';
 import type { KnownRole } from '@/lib/api/types';
-import { INVITABLE_ROLES, ROLE_DESCRIPTION, ROLE_LABEL } from '@/lib/roles';
-import { emailError, hasErrors, phoneError, type Errors } from '@/lib/validation';
+import { INVITABLE_ROLES, roleDescription, roleLabel } from '@/lib/roles';
+import { emailError, hasErrors, type Errors } from '@/lib/validation';
 import { Dialog } from '@/components/ui/Dialog';
 import { Button } from '@/components/ui/Button';
 import { Field, Input, Select } from '@/components/ui/Field';
 import { Alert } from '@/components/ui/Feedback';
 import { useToast } from '@/components/ui/Toast';
 
-const PENDING_INVITE = 'Email exists and invitation was not accepted';
+// The server's exact message (compared, never shown). i18n-ignore
+const PENDING_INVITE = 'Email exists and invitation was not accepted'; // i18n-ignore
 
 export function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const toast = useToast();
@@ -51,7 +54,7 @@ export function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChan
 
   async function send(e?: FormEvent, resend = false) {
     e?.preventDefault();
-    const next = { email: emailError(email), phone: phoneError(phone) };
+    const next = { email: emailError(email), phone: phoneNumberError(phone) };
     setErrors(next);
     if (hasErrors(next)) return;
     setBusy(true);
@@ -62,13 +65,13 @@ export function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChan
       setSent({ email: body.email, url: res.invite_url, emailed: res.email_sent, reason: res.email_error });
       setPendingExists(false);
       void qc.invalidateQueries({ queryKey: qk.invitations });
-      if (res.email_sent) toast.success('Invitation sent', `${body.email} will receive a link valid for 24 hours.`);
-      else toast.success('Invitation created', 'Copy the link and send it to them yourself.');
+      if (res.email_sent) toast.success('Invitation sent', t('{email} will receive a link valid for 24 hours.', { email: body.email }));
+      else toast.success('Invitation created', t('Copy the link and send it to them yourself.'));
     } catch (err) {
       if (!resend && err instanceof ApiError && err.message === PENDING_INVITE) {
         setPendingExists(true);
       } else if (err instanceof ApiError && /accepted/i.test(err.message)) {
-        setServerError('This person has already joined your workspace.');
+        setServerError(t('This person has already joined your workspace.'));
       } else {
         setServerError(errorMessage(err));
       }
@@ -85,23 +88,23 @@ export function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChan
         onOpenChange(o);
       }}
       busy={busy}
-      title={sent ? (sent.emailed ? 'Invitation sent' : 'Invitation created') : 'Invite a teammate'}
-      description={sent ? undefined : 'They’ll get an email with a link to create their account. Links expire after 24 hours.'}
+      title={sent ? (sent.emailed ? t('Invitation sent') : t('Invitation created')) : t('Invite a teammate')}
+      description={sent ? undefined : t('They’ll get an email with a link to create their account. Links expire after 24 hours.')}
       footer={
         sent ? (
           <>
             <Button variant="secondary" onClick={reset}>
-              Invite another
+              {t('Invite another')}
             </Button>
-            <Button onClick={() => onOpenChange(false)}>Done</Button>
+            <Button onClick={() => onOpenChange(false)}>{t('Done')}</Button>
           </>
         ) : (
           <>
             <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={busy}>
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button type="submit" form="invite-form" loading={busy && !pendingExists}>
-              Send invitation
+              {t('Send invitation')}
             </Button>
           </>
         )
@@ -115,17 +118,21 @@ export function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChan
                 <MailCheck className="h-5 w-5" aria-hidden />
               </span>
               <p className="text-[14px] text-ink-2">
-                We emailed an invitation to <strong className="font-medium text-ink">{sent.email}</strong> to join as {ROLE_LABEL[role].toLowerCase() === 'hr' ? 'HR' : `an ${ROLE_LABEL[role].toLowerCase()}`}.
-                They’ll appear in your people list once they accept.
+                {tNodes('We emailed an invitation to {email} to join as {role}. They’ll appear in your people list once they accept.', {
+                  email: <strong className="font-medium text-ink">{sent.email}</strong>,
+                  role: roleLabel(role),
+                })}
               </p>
             </div>
           ) : (
-            <Alert tone="warn" title="The invitation email couldn’t be sent">
-              {sent.reason && <>{sent.reason} </>}
-              Copy the link below and send it to <strong className="font-medium">{sent.email}</strong> yourself — by chat, text or your own email. It works the same way.
+            <Alert tone="warn" title={t('The invitation email couldn’t be sent')}>
+              {sent.reason && <>{t(sent.reason)} </>}
+              {tNodes('Copy the link below and send it to {email} yourself — by chat, text or your own email. It works the same way.', {
+                email: <strong className="font-medium">{sent.email}</strong>,
+              })}
             </Alert>
           )}
-          <Field label={sent.emailed ? 'Or share the link directly' : 'Invitation link'} hint="Anyone with this link can join as this person until it’s used or expires in 24 hours.">
+          <Field label={sent.emailed ? t('Or share the link directly') : t('Invitation link')} hint={t('Anyone with this link can join as this person until it’s used or expires in 24 hours.')}>
             {(p) => (
               <div className="flex gap-2">
                 <Input {...p} readOnly value={sent.url} onFocus={(e) => e.currentTarget.select()} className="font-mono text-[12.5px]" />
@@ -134,7 +141,7 @@ export function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChan
                   onClick={() => void copyLink(sent.url)}
                   icon={copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                 >
-                  {copied ? 'Copied' : 'Copy'}
+                  {copied ? t('Copied') : t('Copy')}
                 </Button>
               </div>
             )}
@@ -146,17 +153,17 @@ export function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChan
           {pendingExists && (
             <Alert
               tone="warn"
-              title="An invitation is already waiting"
+              title={t('An invitation is already waiting')}
               action={
                 <Button size="sm" variant="secondary" loading={busy} onClick={() => void send(undefined, true)}>
-                  Send a new link
+                  {t('Send a new link')}
                 </Button>
               }
             >
-              {email} was invited before but hasn’t joined. Send a fresh link if the old one expired.
+              {t('{email} was invited before but hasn’t joined. Send a fresh link if the old one expired.', { email })}
             </Alert>
           )}
-          <Field label="Email address" error={errors.email}>
+          <Field label={t('Email address')} error={errors.email}>
             {(p) => (
               <Input
                 {...p}
@@ -167,19 +174,19 @@ export function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChan
                   setEmail(e.target.value);
                   setPendingExists(false);
                 }}
-                placeholder="colleague@company.com"
+                placeholder={t('colleague@company.com')}
               />
             )}
           </Field>
-          <Field label="Phone" error={errors.phone}>
-            {(p) => <Input {...p} type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+966 5x xxx xxxx" />}
+          <Field label={t('Phone')} error={errors.phone}>
+            {(p) => <PhoneInput {...p} value={phone} onChange={setPhone} />}
           </Field>
-          <Field label="Role" hint={ROLE_DESCRIPTION[role]}>
+          <Field label={t('Role')} hint={roleDescription(role)}>
             {(p) => (
               <Select {...p} value={role} onChange={(e) => setRole(e.target.value as KnownRole)}>
                 {INVITABLE_ROLES.map((r) => (
                   <option key={r} value={r}>
-                    {ROLE_LABEL[r]}
+                    {roleLabel(r)}
                   </option>
                 ))}
               </Select>

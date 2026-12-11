@@ -9,6 +9,11 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     resolve: { alias: { '@': path.resolve(__dirname, 'src') } },
+    build: {
+      // Keep the ~260 country flags (PhoneInput) as separate cached files instead of
+      // inlining them as data URIs into the main bundle; only the visible ones load.
+      assetsInlineLimit: (file: string) => (file.includes('country-flag-icons') ? false : undefined),
+    },
     server: {
       port: 5173,
       // The FastAPI app has no CORS middleware, so the dev server proxies /api to it (same origin).

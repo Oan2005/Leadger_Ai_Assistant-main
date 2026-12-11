@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { CloudOff, ShieldOff } from 'lucide-react';
 import { FullPageLoader } from '@/components/ui/Spinner';
@@ -17,13 +18,13 @@ export function RequireAuth() {
       <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
         <div className="card w-full max-w-md p-8 text-center">
           <CloudOff className="mx-auto h-8 w-8 text-ink-3" aria-hidden />
-          <h1 className="mt-4 text-xl">We couldn’t load your workspace</h1>
+          <h1 className="mt-4 text-xl">{t('We couldn’t load your workspace')}</h1>
           <p className="mt-2 text-[14px] text-ink-3">{error}</p>
           <div className="mt-6 flex justify-center gap-2">
             <Button variant="secondary" onClick={() => void signOut()}>
-              Sign out
+              {t('Sign out')}
             </Button>
-            <Button onClick={retry}>Try again</Button>
+            <Button onClick={retry}>{t('Try again')}</Button>
           </div>
         </div>
       </div>
@@ -38,10 +39,10 @@ export function RequireRole({ roles }: { roles: KnownRole[] }) {
   return (
     <div className="mx-auto max-w-md py-24 text-center">
       <ShieldOff className="mx-auto h-8 w-8 text-ink-3" aria-hidden />
-      <h1 className="mt-4 text-2xl">This area isn’t available to you</h1>
-      <p className="mt-2 text-[14px] text-ink-3">Your role doesn’t include access to this page. Ask a workspace administrator if you think this is a mistake.</p>
+      <h1 className="mt-4 text-2xl">{t('This area isn’t available to you')}</h1>
+      <p className="mt-2 text-[14px] text-ink-3">{t('Your role doesn’t include access to this page. Ask a workspace administrator if you think this is a mistake.')}</p>
       <ButtonLink to={homePath(role)} className="mt-6">
-        Go to your home
+        {t('Go to your home')}
       </ButtonLink>
     </div>
   );

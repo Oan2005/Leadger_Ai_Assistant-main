@@ -1,11 +1,13 @@
+import { t } from '@/lib/i18n';
+import { PhoneInput, phoneNumberError } from '@/components/ui/PhoneInput';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { peopleApi } from '@/lib/api/services';
 import { errorMessage } from '@/lib/api/client';
 import type { CompanyMember, KnownRole } from '@/lib/api/types';
-import { INVITABLE_ROLES, normalizeRole, ROLE_DESCRIPTION, ROLE_LABEL } from '@/lib/roles';
+import { INVITABLE_ROLES, normalizeRole, roleDescription, roleLabel } from '@/lib/roles';
 import { qk } from '@/lib/queries';
-import { hasErrors, phoneError, required, type Errors } from '@/lib/validation';
+import { hasErrors, required, type Errors } from '@/lib/validation';
 import { Dialog } from '@/components/ui/Dialog';
 import { Button } from '@/components/ui/Button';
 import { Field, Input, Select } from '@/components/ui/Field';
@@ -34,7 +36,7 @@ export function EditMemberDialog({ member, isSelf, onClose }: { member: CompanyM
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (!member) return;
-    const next = { name: required(name, 'a name'), phone: phone.trim() ? phoneError(phone) : undefined };
+    const next = { name: required(name, /* i18n */ 'a name'), phone: phone.trim() ? phoneNumberError(phone) : undefined };
     setErrors(next);
     if (hasErrors(next)) return;
 
@@ -50,7 +52,7 @@ export function EditMemberDialog({ member, isSelf, onClose }: { member: CompanyM
       await peopleApi.update(member.user_id, body);
       await qc.invalidateQueries({ queryKey: qk.people });
       if (isSelf) await qc.invalidateQueries({ queryKey: ['me'] });
-      toast.success('Changes saved', `${name.trim()}’s details were updated.`);
+      toast.success('Changes saved', t('{name}’s details were updated.', { name: name.trim() }));
       onClose();
     } catch (err) {
       setServerError(errorMessage(err));
@@ -64,33 +66,33 @@ export function EditMemberDialog({ member, isSelf, onClose }: { member: CompanyM
       open={!!member}
       onOpenChange={(o) => !o && onClose()}
       busy={busy}
-      title="Edit member"
+      title={t('Edit member')}
       description={member?.email}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={busy}>
-            Cancel
+            {t('Cancel')}
           </Button>
           <Button type="submit" form="edit-member" loading={busy}>
-            Save changes
+            {t('Save changes')}
           </Button>
         </>
       }
     >
       <form id="edit-member" onSubmit={onSubmit} noValidate className="space-y-4 pb-4">
         {serverError && <Alert tone="error">{serverError}</Alert>}
-        <Field label="Full name" error={errors.name}>
+        <Field label={t('Full name')} error={errors.name}>
           {(p) => <Input {...p} value={name} onChange={(e) => setName(e.target.value)} />}
         </Field>
-        <Field label="Phone" error={errors.phone} optional>
-          {(p) => <Input {...p} type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />}
+        <Field label={t('Phone')} error={errors.phone} optional>
+          {(p) => <PhoneInput {...p} value={phone} onChange={setPhone} />}
         </Field>
-        <Field label="Role" hint={isSelf ? 'You can’t change your own role. Ask another administrator.' : ROLE_DESCRIPTION[role]}>
+        <Field label={t('Role')} hint={isSelf ? t('You can’t change your own role. Ask another administrator.') : roleDescription(role)}>
           {(p) => (
             <Select {...p} value={role} onChange={(e) => setRole(e.target.value as KnownRole)} disabled={isSelf}>
               {INVITABLE_ROLES.map((r) => (
                 <option key={r} value={r}>
-                  {ROLE_LABEL[r]}
+                  {roleLabel(r)}
                 </option>
               ))}
             </Select>

@@ -95,6 +95,16 @@ def send_invitation_email(
         subtype="html",
     )
 
+    return deliver_email(msg, recipient_email, "Invitation")
+
+
+def deliver_email(msg: EmailMessage, recipient_email: str, purpose: str) -> str | None:
+    """Sends a prepared message over SMTP. Returns None once the server accepts it, otherwise a
+    user-safe reason; the details go to the log."""
+    if not (SMTP_USER and SMTP_PASSWORD):
+        logger.warning("SMTP_USER/SMTP_PASSWORD are not set; %s email to %s not sent", purpose, recipient_email)
+        return _EMAIL_NOT_CONFIGURED
+
     try:
         context = ssl.create_default_context()
         if SMTP_PORT == 465:
@@ -128,7 +138,7 @@ def send_invitation_email(
     if not hint and "testing emails" in detail:
         hint = "Resend only delivers to the account owner until a sending domain is verified"
     logger.error(
-        "Invitation email to %s via %s:%s failed, %s%s",
+        "%s email to %s via %s:%s failed, %s%s", purpose,
         recipient_email, SMTP_HOST, SMTP_PORT, detail, f". Likely cause: {hint}" if hint else "",
     )
     return reason

@@ -34,6 +34,16 @@ export const authApi = {
     api<InvitationValidation>('/company/invite/validate', { query: { token }, auth: false }),
   acceptInvitation: (body: InvitedSignupRequest) =>
     api<InvitedSignupResponse>('/signup/invited', { method: 'POST', json: body, auth: false }),
+  /** Always succeeds for a well-formed email, whether or not it has an account. */
+  forgotPassword: (email: string) =>
+    api<{ success: boolean; message: string }>('/password/forgot', { method: 'POST', json: { email }, auth: false }),
+  /** `token` is the `token` query parameter of the emailed link. */
+  resetPassword: (token: string, password: string) =>
+    api<{ success: boolean; message: string }>('/password/reset', {
+      method: 'POST',
+      json: { token_hash: token, password },
+      auth: false,
+    }),
 };
 
 export const peopleApi = {
@@ -47,7 +57,7 @@ export const peopleApi = {
     const res = await api<{ success: boolean; error?: string }>(`/company/users/${encodeURIComponent(userId)}`, {
       method: 'DELETE',
     });
-    if (!res?.success) throw new ApiError(500, res?.error || 'The user could not be removed.');
+    if (!res?.success) throw new ApiError(500, res?.error || /* i18n */ 'The user could not be removed.');
     return res;
   },
   updateOwnProfile: (userId: string, body: UpdateProfileRequest) =>
@@ -65,19 +75,19 @@ export const invitationsApi = {
 export const companyApi = {
   namespace: async () => {
     const res = await api<unknown>('/company/company_id');
-    if (typeof res !== 'string') throw new ApiError(500, 'Workspace details are unavailable.');
+    if (typeof res !== 'string') throw new ApiError(500, /* i18n */ 'Workspace details are unavailable.');
     return res;
   },
   rename: async (name: string) => {
     const res = await api<unknown>(`/company/company_id/${encodeURIComponent(name)}`, { method: 'PATCH' });
     const ok = res as { success?: boolean; company_name?: string } | null;
-    if (!ok?.success || !ok.company_name) throw new ApiError(500, 'The company name could not be updated.');
+    if (!ok?.success || !ok.company_name) throw new ApiError(500, /* i18n */ 'The company name could not be updated.');
     return ok.company_name;
   },
   remove: async () => {
     const res = await api<unknown>('/delete_company', { method: 'DELETE' });
     const msg = (res as { message?: unknown } | null)?.message;
-    if (typeof msg !== 'string') throw new ApiError(500, 'The workspace could not be deleted.');
+    if (typeof msg !== 'string') throw new ApiError(500, /* i18n */ 'The workspace could not be deleted.');
     return msg;
   },
 };
@@ -118,7 +128,7 @@ export const assistantApi = {
       },
     );
     if (outcome.error) throw new ApiError(500, outcome.error);
-    if (!outcome.result) throw new ApiError(0, 'The answer was cut off before it finished. Please try again.');
+    if (!outcome.result) throw new ApiError(0, /* i18n */ 'The answer was cut off before it finished. Please try again.');
     return outcome.result;
   },
 };

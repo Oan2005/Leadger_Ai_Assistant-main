@@ -1,3 +1,4 @@
+import { t, tNodes } from '@/lib/i18n';
 import { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipProps } from 'recharts';
 import { BarChart3 } from 'lucide-react';
@@ -53,7 +54,7 @@ export function VolumeChart({ data, height = 240 }: { data: DailyCount[]; height
   const peak = useMemo(() => data.reduce((m, d) => (d.count > m.count ? d : m), data[0] ?? { date: '', count: 0 }), [data]);
 
   if (!data.length || total === 0) {
-    return <EmptyState icon={BarChart3} title="No questions in this period" description="Daily question volume appears here once employees start using the assistant." className="py-10" />;
+    return <EmptyState icon={BarChart3} title={t('No questions in this period')} description={t('Daily question volume appears here once employees start using the assistant.')} className="py-10" />;
   }
 
   const tickEvery = Math.max(1, Math.ceil(data.length / 7));
@@ -62,15 +63,18 @@ export function VolumeChart({ data, height = 240 }: { data: DailyCount[]; height
     <div>
       <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1 px-5">
         <p className="text-[13px] text-ink-3">
-          <span className="text-[20px] font-semibold text-ink">{formatNumber(total)}</span> questions
+          {tNodes('{count} questions', { count: <span className="text-[20px] font-semibold text-ink">{formatNumber(total)}</span> })}
         </p>
         {peak.count > 0 && (
           <p className="text-[12.5px] text-ink-3">
-            Busiest day: <span className="text-ink-2">{formatDate(peak.date, { month: 'short', day: 'numeric' })}</span> ({formatNumber(peak.count)})
+            {tNodes('Busiest day: {day} ({count})', {
+              day: <span className="text-ink-2">{formatDate(peak.date, { month: 'short', day: 'numeric' })}</span>,
+              count: formatNumber(peak.count),
+            })}
           </p>
         )}
       </div>
-      <div className="mt-3 px-2" style={{ height }} role="img" aria-label={`Questions per day: ${formatNumber(total)} in total, peaking at ${peak.count} on ${formatDate(peak.date)}.`}>
+      <div className="mt-3 px-2" style={{ height }} role="img" aria-label={t('Questions per day: {total} in total, peaking at {peak} on {date}.', { total: formatNumber(total), peak: formatNumber(peak.count), date: formatDate(peak.date) })}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} margin={{ top: 8, right: 16, bottom: 0, left: 0 }} barCategoryGap={data.length > 45 ? 1 : '28%'}>
             <CartesianGrid vertical={false} stroke={GRID} strokeWidth={1} />
@@ -91,15 +95,15 @@ export function VolumeChart({ data, height = 240 }: { data: DailyCount[]; height
       </div>
       <div className="px-5 pb-4">
         <button onClick={() => setShowTable((s) => !s)} className="text-[12.5px] text-ink-3 underline-offset-4 hover:text-ink hover:underline" aria-expanded={showTable}>
-          {showTable ? 'Hide data table' : 'View as table'}
+          {showTable ? t('Hide data table') : t('View as table')}
         </button>
         {showTable && (
           <div className="mt-3 max-h-56 overflow-y-auto rounded-lg border border-line">
             <table className="w-full text-[13px]">
               <thead className="sticky top-0 bg-sunken">
                 <tr>
-                  <th className="px-3 py-2 text-start font-mono text-2xs uppercase tracking-[0.1em] text-ink-3">Date</th>
-                  <th className="px-3 py-2 text-end font-mono text-2xs uppercase tracking-[0.1em] text-ink-3">Questions</th>
+                  <th className="px-3 py-2 text-start font-mono text-2xs uppercase tracking-[0.1em] text-ink-3">{t('Date')}</th>
+                  <th className="px-3 py-2 text-end font-mono text-2xs uppercase tracking-[0.1em] text-ink-3">{t('Questions')}</th>
                 </tr>
               </thead>
               <tbody>

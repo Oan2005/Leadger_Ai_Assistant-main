@@ -1,3 +1,5 @@
+import { t, tNodes } from '@/lib/i18n';
+import { PhoneInput, phoneNumberError } from '@/components/ui/PhoneInput';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { MailCheck } from 'lucide-react';
@@ -10,7 +12,7 @@ import { errorMessage } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/AuthProvider';
 import { companyName } from '@/lib/storage';
 import { slugify } from '@/lib/format';
-import { emailError, hasErrors, namespaceError, passwordError, phoneError, required, type Errors } from '@/lib/validation';
+import { emailError, hasErrors, namespaceError, passwordError, required, type Errors } from '@/lib/validation';
 
 type K = 'company' | 'namespace' | 'name' | 'email' | 'phone' | 'password' | 'confirm';
 
@@ -34,13 +36,13 @@ export default function Register() {
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     const next: Errors<K> = {
-      company: required(form.company, 'your company name'),
+      company: required(form.company, /* i18n */ 'your company name'),
       namespace: namespaceError(form.namespace),
-      name: required(form.name, 'your full name'),
+      name: required(form.name, /* i18n */ 'your full name'),
       email: emailError(form.email),
-      phone: phoneError(form.phone),
+      phone: phoneNumberError(form.phone),
       password: passwordError(form.password),
-      confirm: form.confirm !== form.password ? 'Passwords don’t match.' : undefined,
+      confirm: form.confirm !== form.password ? t('Passwords don’t match.') : undefined,
     };
     setErrors(next);
     if (hasErrors(next)) return;
@@ -79,13 +81,15 @@ export default function Register() {
           <div className="mx-auto mb-5 flex h-12 w-12 items-center justify-center rounded-full bg-accent-soft text-accent">
             <MailCheck className="h-6 w-6" aria-hidden />
           </div>
-          <h1 className="text-[28px] text-ink">Your workspace is ready</h1>
+          <h1 className="text-[28px] text-ink">{t('Your workspace is ready')}</h1>
           <p className="mt-3 text-[14.5px] text-ink-2">
-            We created <strong className="font-medium text-ink">{form.company}</strong>. If your sign-in provider asks for email confirmation, check{' '}
-            <strong className="font-medium text-ink">{needsConfirmation}</strong> first, then sign in.
+            {tNodes('We created {company}. If your sign-in provider asks for email confirmation, check {email} first, then sign in.', {
+              company: <strong className="font-medium text-ink">{form.company}</strong>,
+              email: <strong className="font-medium text-ink">{needsConfirmation}</strong>,
+            })}
           </p>
           <ButtonLink to="/sign-in" state={{ email: needsConfirmation }} size="lg" className="mt-8 w-full">
-            Continue to sign in
+            {t('Continue to sign in')}
           </ButtonLink>
         </div>
       </AuthLayout>
@@ -95,23 +99,23 @@ export default function Register() {
   return (
     <AuthLayout>
       <AuthHeading
-        eyebrow="Create a workspace"
-        title="Register your company"
-        description="You’ll become the workspace administrator and can invite your team afterwards."
+        eyebrow={t('Create a workspace')}
+        title={t('Register your company')}
+        description={t('You’ll become the workspace administrator and can invite your team afterwards.')}
       />
 
       <form onSubmit={onSubmit} noValidate className="space-y-8">
         {serverError && <Alert tone="error">{serverError}</Alert>}
 
         <fieldset className="space-y-4">
-          <legend className="eyebrow mb-3">01 — Company</legend>
-          <Field label="Company name" error={errors.company}>
-            {(p) => <Input {...p} autoComplete="organization" value={form.company} onChange={(e) => set('company', e.target.value)} placeholder="SkyJet Logistics" />}
+          <legend className="eyebrow mb-3">{t('01 — Company')}</legend>
+          <Field label={t('Company name')} error={errors.company}>
+            {(p) => <Input {...p} autoComplete="organization" value={form.company} onChange={(e) => set('company', e.target.value)} placeholder={t('SkyJet Logistics')} />}
           </Field>
           <Field
-            label="Workspace ID"
+            label={t('Workspace ID')}
             error={errors.namespace}
-            hint="A permanent, unique identifier for your company’s knowledge base. Lowercase letters, numbers and hyphens."
+            hint={t('A permanent, unique identifier for your company’s knowledge base. Lowercase letters, numbers and hyphens.')}
           >
             {(p) => (
               <Input
@@ -123,44 +127,44 @@ export default function Register() {
                 }}
                 className="font-mono text-[13.5px]"
                 spellCheck={false}
-                placeholder="skyjet-logistics"
+                placeholder={t('skyjet-logistics')}
               />
             )}
           </Field>
         </fieldset>
 
         <fieldset className="space-y-4">
-          <legend className="eyebrow mb-3">02 — Administrator account</legend>
-          <Field label="Full name" error={errors.name}>
+          <legend className="eyebrow mb-3">{t('02 — Administrator account')}</legend>
+          <Field label={t('Full name')} error={errors.name}>
             {(p) => <Input {...p} autoComplete="name" value={form.name} onChange={(e) => set('name', e.target.value)} />}
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Work email" error={errors.email}>
+            <Field label={t('Work email')} error={errors.email}>
               {(p) => <Input {...p} type="email" autoComplete="email" value={form.email} onChange={(e) => set('email', e.target.value)} />}
             </Field>
-            <Field label="Phone" error={errors.phone}>
-              {(p) => <Input {...p} type="tel" autoComplete="tel" value={form.phone} onChange={(e) => set('phone', e.target.value)} placeholder="+966 5x xxx xxxx" />}
+            <Field label={t('Phone')} error={errors.phone}>
+              {(p) => <PhoneInput {...p} value={form.phone} onChange={(v) => set('phone', v)} />}
             </Field>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Password" error={errors.password} hint={!errors.password ? 'At least 8 characters.' : undefined}>
+            <Field label={t('Password')} error={errors.password} hint={!errors.password ? t('At least 8 characters.') : undefined}>
               {(p) => <PasswordInput {...p} autoComplete="new-password" value={form.password} onChange={(e) => set('password', e.target.value)} />}
             </Field>
-            <Field label="Confirm password" error={errors.confirm}>
+            <Field label={t('Confirm password')} error={errors.confirm}>
               {(p) => <PasswordInput {...p} autoComplete="new-password" value={form.confirm} onChange={(e) => set('confirm', e.target.value)} />}
             </Field>
           </div>
         </fieldset>
 
         <Button type="submit" size="lg" className="w-full" loading={busy}>
-          {busy ? 'Creating your workspace…' : 'Create workspace'}
+          {busy ? t('Creating your workspace…') : t('Create workspace')}
         </Button>
       </form>
 
       <p className="mt-8 border-t border-line pt-6 text-[13.5px] text-ink-3">
-        Already have an account?{' '}
+        {t('Already have an account?')}{' '}
         <Link to="/sign-in" className="font-medium text-primary underline-offset-4 hover:underline">
-          Sign in
+          {t('Sign in')}
         </Link>
       </p>
     </AuthLayout>

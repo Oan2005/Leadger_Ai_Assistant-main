@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n';
 import { useState, type ReactNode } from 'react';
 import * as D from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
@@ -40,7 +41,7 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
               )}
             </div>
             <D.Close asChild disabled={busy}>
-              <Button variant="ghost" size="icon" className="-me-2 -mt-1 h-8 w-8" aria-label="Close">
+              <Button variant="ghost" size="icon" className="-me-2 -mt-1 h-8 w-8" aria-label={t('Close')}>
                 <X className="h-4 w-4" />
               </Button>
             </D.Close>
@@ -93,7 +94,7 @@ export function ConfirmDialog({
       footer={
         <>
           <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={busy}>
-            Cancel
+            {t('Cancel')}
           </Button>
           <Button variant={tone === 'danger' ? 'danger' : 'primary'} onClick={onConfirm} loading={busy} disabled={locked}>
             {confirmLabel}

@@ -78,7 +78,7 @@ export function toMembers(body: unknown): CompanyMember[] {
 
 export function toStorage(body: unknown): StorageUsage {
   const kb = (body as { knowleadge_base?: Record<string, unknown> } | null)?.knowleadge_base;
-  if (!kb) throw new Error('Storage information is unavailable.');
+  if (!kb) throw new Error(/* i18n */ 'Storage information is unavailable.');
   const used = num(kb.used_vectors);
   const remainingRaw = num(kb.remaining_vectors);
   // The backend reports remaining=0 when nothing is stored yet, so the limit is only known once used > 0.
@@ -134,8 +134,12 @@ export function toDashboard(body: unknown): DashboardData {
         return {
           conversation_id: String(o.conversation_id ?? ''),
           employee: String(o.employee ?? 'Unknown'),
+          role: o.role ? (String(o.role) as RecentActivity['role']) : null,
           topic: o.topic ? String(o.topic) : null,
           created_at: String(o.created_at ?? ''),
+          question: String(o.question ?? ''),
+          answer: String(o.answer ?? ''),
+          confidence: typeof o.confidence === 'number' ? o.confidence : o.confidence == null ? null : Number(o.confidence),
         };
       })
     : [];

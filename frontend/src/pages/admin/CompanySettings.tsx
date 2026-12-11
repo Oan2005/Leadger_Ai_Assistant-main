@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Copy, TriangleAlert } from 'lucide-react';
@@ -22,7 +23,7 @@ function Detail({ label, value, mono, onCopy }: { label: string; value: ReactNod
       <dd className={`flex min-w-0 items-center gap-2 text-[14px] text-ink ${mono ? 'font-mono text-[13px]' : ''}`}>
         <span className="truncate">{value}</span>
         {onCopy && (
-          <button onClick={onCopy} className="rounded p-1 text-ink-3 hover:bg-ink/5 hover:text-ink" aria-label={`Copy ${label}`}>
+          <button onClick={onCopy} className="rounded p-1 text-ink-3 hover:bg-ink/5 hover:text-ink" aria-label={t('Copy {label}', { label })}>
             <Copy className="h-3.5 w-3.5" />
           </button>
         )}
@@ -47,7 +48,7 @@ export default function CompanySettings() {
   const copy = async (v: string, what: string) => {
     try {
       await navigator.clipboard.writeText(v);
-      toast.info(`${what} copied`);
+      toast.info(t('{what} copied', { what: t(what) }));
     } catch {
       /* blocked */
     }
@@ -56,8 +57,8 @@ export default function CompanySettings() {
   async function rename(e: FormEvent) {
     e.preventDefault();
     const next = name.trim();
-    if (!next) return setRenameError('Enter a company name.');
-    if (next.length > 80) return setRenameError('Keep the name under 80 characters.');
+    if (!next) return setRenameError(t('Enter a company name.'));
+    if (next.length > 80) return setRenameError(t('Keep the name under 80 characters.'));
     setRenaming(true);
     setRenameError(null);
     try {
@@ -77,7 +78,7 @@ export default function CompanySettings() {
     setDeleting(true);
     try {
       await companyApi.remove();
-      endLocalSession('Your workspace was deleted.');
+      endLocalSession(/* i18n */ 'Your workspace was deleted.');
       navigate('/sign-in', { replace: true });
     } catch (err) {
       toast.error('Couldn’t delete the workspace', errorMessage(err));
@@ -87,47 +88,47 @@ export default function CompanySettings() {
 
   return (
     <div className="mx-auto max-w-4xl">
-      <PageHeader eyebrow="Manage" title="Company" description="Your workspace identity, knowledge base and account-level actions." />
+      <PageHeader eyebrow={t('Manage')} title={t('Company')} description={t('Your workspace identity, knowledge base and account-level actions.')} />
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="space-y-6">
           <Card>
-            <CardHeader title="Company name" description="Shown in your team’s workspace and on invitation emails." />
+            <CardHeader title={t('Company name')} description={t('Shown in your team’s workspace and on invitation emails.')} />
             <form onSubmit={rename} noValidate className="px-5 pb-5 pt-4">
-              <Field label="Name" error={renameError} hint={!saved ? 'Leadger’s API doesn’t return the current name, so set it here to display it across the app.' : undefined}>
-                {(p) => <Input {...p} value={name} onChange={(e) => setName(e.target.value)} placeholder="Your company name" autoComplete="organization" />}
+              <Field label={t('Name')} error={renameError} hint={!saved ? t('Leadger’s API doesn’t return the current name, so set it here to display it across the app.') : undefined}>
+                {(p) => <Input {...p} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('Your company name')} autoComplete="organization" />}
               </Field>
               <div className="mt-4 flex justify-end">
                 <Button type="submit" loading={renaming} disabled={!name.trim() || name.trim() === saved}>
-                  Save name
+                  {t('Save name')}
                 </Button>
               </div>
             </form>
           </Card>
 
           <Card>
-            <CardHeader title="Workspace details" description="Identifiers support may ask for." />
+            <CardHeader title={t('Workspace details')} description={t('Identifiers support may ask for.')} />
             <dl className="divide-y divide-line px-5 pb-2 pt-2">
               <Detail
-                label="Workspace ID"
+                label={t('Workspace ID')}
                 mono
                 value={ns.isPending ? <Skeleton className="h-4 w-32" /> : ns.isError ? 'Unavailable' : ns.data}
-                onCopy={ns.data ? () => void copy(ns.data, 'Workspace ID') : undefined}
+                onCopy={ns.data ? () => void copy(ns.data, /* i18n */ 'Workspace ID') : undefined}
               />
-              <Detail label="Company ID" mono value={user.company_id} onCopy={() => void copy(user.company_id, 'Company ID')} />
-              <Detail label="Data isolation" value="Private knowledge base for this company only" />
+              <Detail label={t('Company ID')} mono value={user.company_id} onCopy={() => void copy(user.company_id, /* i18n */ 'Company ID')} />
+              <Detail label={t('Data isolation')} value={t('Private knowledge base for this company only')} />
             </dl>
           </Card>
 
           <Card className="border-danger/25">
-            <CardHeader title={<span className="text-danger">Delete workspace</span>} description="Permanently removes your company, its knowledge base and every indexed document." />
+            <CardHeader title={<span className="text-danger">{t('Delete workspace')}</span>} description={t('Permanently removes your company, its knowledge base and every indexed document.')} />
             <div className="flex flex-col gap-4 px-5 pb-5 pt-4 sm:flex-row sm:items-center sm:justify-between">
               <p className="flex items-start gap-2 text-[13px] text-ink-2">
                 <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden />
-                This can’t be undone. Everyone in the workspace loses access.
+                {t('This can’t be undone. Everyone in the workspace loses access.')}
               </p>
               <Button variant="danger" onClick={() => setDeleteOpen(true)} disabled={!ns.data}>
-                Delete workspace
+                {t('Delete workspace')}
               </Button>
             </div>
           </Card>
@@ -140,9 +141,9 @@ export default function CompanySettings() {
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         busy={deleting}
-        title="Delete this workspace?"
-        description="Your company record, knowledge base and all indexed documents will be permanently deleted, and you’ll be signed out."
-        confirmLabel="Delete permanently"
+        title={t('Delete this workspace?')}
+        description={t('Your company record, knowledge base and all indexed documents will be permanently deleted, and you’ll be signed out.')}
+        confirmLabel={t('Delete permanently')}
         confirmText={ns.data}
         onConfirm={() => void deleteWorkspace()}
       />

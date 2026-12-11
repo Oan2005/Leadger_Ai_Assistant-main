@@ -1,20 +1,22 @@
+import { t } from '@/lib/i18n';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Logo } from './Logo';
+import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 
 function Specimen() {
   return (
-    <figure className="rounded-xl border border-white/10 bg-white/[0.04] p-5" aria-label="Example of an employee question and answer">
+    <figure className="rounded-xl border border-white/10 bg-white/[0.04] p-5" aria-label={t('Example of an employee question and answer')}>
       <div className="flex items-center justify-between font-mono text-2xs uppercase tracking-[0.12em] text-primary-fg/50">
-        <span>Example</span>
-        <span>Leave policy</span>
+        <span>{t('Example')}</span>
+        <span>{t('Leave policy')}</span>
       </div>
       <div className="my-4 h-px bg-[linear-gradient(to_right,rgb(255_255_255/0.18)_50%,transparent_0)] bg-[length:8px_1px]" />
       <blockquote className="font-serif text-[17px] italic leading-snug text-primary-fg">
-        “How many annual leave days am I entitled to?”
+        {t('“How many annual leave days am I entitled to?”')}
       </blockquote>
       <div className="mt-4 border-s-2 border-accent ps-4 text-[13.5px] leading-relaxed text-primary-fg/75">
-        The answer comes from the policies your company uploaded — never from guesswork.
+        {t('The answer comes from the policies your company uploaded — never from guesswork.')}
       </div>
     </figure>
   );
@@ -35,14 +37,14 @@ export function AuthLayout({ children, aside }: { children: ReactNode; aside?: R
         <div className="relative my-auto max-w-md py-12">
           {aside ?? (
             <>
-              <p className="font-mono text-2xs uppercase tracking-[0.14em] text-primary-fg/55">HR knowledge assistant</p>
+              <p className="font-mono text-2xs uppercase tracking-[0.14em] text-primary-fg/55">{t('HR knowledge assistant')}</p>
               <h2 className="mt-4 text-[44px] leading-[1.05] text-primary-fg">
-                Every policy.
+                {t('Every policy.')}
                 <br />
-                One answer <em className="text-[#9FD3C7]">away.</em>
+                {t('One answer')} <em className="text-[#9FD3C7]">{t('away.')}</em>
               </h2>
               <p className="mt-5 text-[15.5px] leading-relaxed text-primary-fg/70">
-                Leadger turns your handbooks, leave policies and benefit guides into an assistant your employees can simply ask.
+                {t('Leadger turns your handbooks, leave policies and benefit guides into an assistant your employees can simply ask.')}
               </p>
               <div className="mt-10">
                 <Specimen />
@@ -50,12 +52,15 @@ export function AuthLayout({ children, aside }: { children: ReactNode; aside?: R
             </>
           )}
         </div>
-        <p className="relative font-mono text-2xs uppercase tracking-[0.12em] text-primary-fg/40">One isolated knowledge base per company</p>
+        <p className="relative font-mono text-2xs uppercase tracking-[0.12em] text-primary-fg/40">{t('One isolated knowledge base per company')}</p>
       </aside>
 
       <div className="flex flex-col px-4 py-8 sm:px-10">
-        <div className="lg:hidden">
-          <Logo />
+        <div className="flex items-center justify-between lg:justify-end">
+          <span className="lg:hidden">
+            <Logo />
+          </span>
+          <LanguageSwitcher />
         </div>
         <div className="mx-auto flex w-full max-w-[420px] flex-1 flex-col justify-center py-10">{children}</div>
       </div>

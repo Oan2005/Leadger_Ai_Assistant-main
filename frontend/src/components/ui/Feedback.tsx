@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n';
 import type { ReactNode } from 'react';
 import { AlertTriangle, Info, RotateCw, XCircle, CheckCircle2, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/cn';
@@ -73,11 +74,11 @@ export function ErrorState({ message, onRetry, className }: { message: string; o
       <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-danger-soft text-danger">
         <XCircle className="h-5 w-5" aria-hidden />
       </div>
-      <p className="font-medium text-ink">Couldn’t load this</p>
+      <p className="font-medium text-ink">{t('Couldn’t load this')}</p>
       <p className="mt-1 max-w-md text-[13.5px] text-ink-3">{message}</p>
       {onRetry && (
         <Button variant="secondary" size="sm" className="mt-4" icon={<RotateCw className="h-3.5 w-3.5" />} onClick={onRetry}>
-          Try again
+          {t('Try again')}
         </Button>
       )}
     </div>

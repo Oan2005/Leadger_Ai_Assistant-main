@@ -1,0 +1,71 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --canvas: 245 243 238;
+    --surface: 255 255 255;
+    --sunken: 250 249 246;
+    --line: 230 226 216;
+    --line-strong: 208 202 188;
+
+    --ink: 24 34 58;
+    --ink-2: 74 83 104;
+    --ink-3: 112 119 136;
+
+    --primary: 30 43 87;
+    --primary-hover: 23 34 71;
+    --primary-soft: 232 235 245;
+    --primary-fg: 247 246 242;
+
+    --accent: 42 118 106;
+    --accent-soft: 227 241 237;
+    --violet: 96 104 168;
+    --violet-soft: 236 237 248;
+    --warn: 154 101 18;
+    --warn-soft: 250 240 220;
+    --danger: 166 64 46;
+    --danger-hover: 138 51 31;
+    --danger-soft: 249 232 228;
+
+    color-scheme: light;
+  }
+
+  html { -webkit-text-size-adjust: 100%; }
+
+  body {
+    @apply bg-canvas font-sans text-[15px] leading-relaxed text-ink antialiased;
+  }
+
+  h1, h2, h3 { @apply font-serif font-medium tracking-[-0.01em]; }
+
+  /* Text controls carry their own focus style (border + soft ring). */
+  :focus-visible:not(input, textarea, select) { @apply outline-none ring-2 ring-primary/40 ring-offset-2 ring-offset-canvas; }
+
+  ::selection { background: rgb(var(--primary) / 0.14); }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  .eyebrow {
+    @apply font-mono text-2xs uppercase tracking-[0.12em] text-ink-3;
+  }
+  .card {
+    @apply rounded-xl border border-line bg-surface shadow-card;
+  }
+  .ledger-rule {
+    background-image: linear-gradient(to right, rgb(var(--line-strong)) 50%, transparent 0);
+    background-size: 8px 1px;
+    background-repeat: repeat-x;
+    height: 1px;
+  }
+  .tabular { font-variant-numeric: tabular-nums; }
+}

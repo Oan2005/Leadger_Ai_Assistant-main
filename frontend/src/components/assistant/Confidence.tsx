@@ -1,0 +1,33 @@
+import { cn } from '@/lib/cn';
+
+export interface ConfidenceLevel {
+  level: 1 | 2 | 3;
+  label: string;
+  hint: string;
+  tone: 'accent' | 'warn' | 'neutral';
+}
+
+// Bands follow the scale the assistant is instructed to use in app/RAG/vector_database/llm_response/LLM.py.
+export function confidenceLevel(c: number): ConfidenceLevel {
+  if (c >= 0.7) return { level: 3, label: 'Well supported', hint: 'Clearly backed by your company’s documents.', tone: 'accent' };
+  if (c >= 0.4) return { level: 2, label: 'Partly supported', hint: 'Some details may need confirming with HR.', tone: 'warn' };
+  return { level: 1, label: 'Not found in documents', hint: 'Your company’s documents may not cover this. Consider contacting HR.', tone: 'neutral' };
+}
+
+const fill = { accent: 'bg-accent', warn: 'bg-warn', neutral: 'bg-ink-3' };
+const text = { accent: 'text-accent', warn: 'text-warn', neutral: 'text-ink-3' };
+
+export function ConfidenceIndicator({ value }: { value: number }) {
+  const c = confidenceLevel(value);
+  return (
+    <span className="inline-flex items-center gap-2" title={`${c.hint} (${Math.round(value * 100)}% confidence)`}>
+      <span className="flex items-end gap-[3px]" aria-hidden>
+        {[1, 2, 3].map((n) => (
+          <span key={n} className={cn('w-[3px] rounded-full', n === 1 ? 'h-2' : n === 2 ? 'h-2.5' : 'h-3', n <= c.level ? fill[c.tone] : 'bg-ink/10')} />
+        ))}
+      </span>
+      <span className={cn('text-[12px] font-medium', text[c.tone])}>{c.label}</span>
+      <span className="sr-only">. {c.hint}</span>
+    </span>
+  );
+}

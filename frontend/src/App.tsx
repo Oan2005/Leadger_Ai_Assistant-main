@@ -1,0 +1,86 @@
+import { lazy, Suspense } from 'react';
+import { createBrowserRouter, Outlet, RouterProvider } from 'react-router-dom';
+import { HomeRedirect, PublicOnly, RequireAuth, RequireRole } from '@/lib/auth/guards';
+import { AppShell } from '@/components/layout/AppShell';
+import { FullPageLoader, Spinner } from '@/components/ui/Spinner';
+import SignIn from '@/pages/auth/SignIn';
+import Register from '@/pages/auth/Register';
+import AcceptInvite from '@/pages/auth/AcceptInvite';
+import Assistant from '@/pages/Assistant';
+import Profile from '@/pages/Profile';
+import MyHrRequests from '@/pages/MyHrRequests';
+import NotFound from '@/pages/NotFound';
+
+const Overview = lazy(() => import('@/pages/admin/Overview'));
+const Analytics = lazy(() => import('@/pages/admin/Analytics'));
+const Documents = lazy(() => import('@/pages/admin/Documents'));
+const People = lazy(() => import('@/pages/admin/People'));
+const Invitations = lazy(() => import('@/pages/admin/Invitations'));
+const CompanySettings = lazy(() => import('@/pages/admin/CompanySettings'));
+const HrInbox = lazy(() => import('@/pages/admin/HrInbox'));
+
+function PageFallback() {
+  return (
+    <div className="flex justify-center py-24 text-primary">
+      <Spinner label="Loading page" />
+    </div>
+  );
+}
+
+const router = createBrowserRouter([
+  {
+    element: <PublicOnly />,
+    children: [
+      { path: '/sign-in', element: <SignIn /> },
+      { path: '/register', element: <Register /> },
+    ],
+  },
+  // The backend's invitation email links to /company/invite/validate?token=…, so both paths open the same page.
+  { path: '/invite', element: <AcceptInvite /> },
+  { path: '/company/invite/validate', element: <AcceptInvite /> },
+  {
+    element: <RequireAuth />,
+    children: [
+      {
+        element: <AppShell />,
+        children: [
+          { index: true, element: <HomeRedirect /> },
+          { path: '/assistant', element: <Assistant /> },
+          { path: '/profile', element: <Profile /> },
+          { path: '/requests', element: <MyHrRequests /> },
+          {
+            element: (
+              <Suspense fallback={<PageFallback />}>
+                <Outlet />
+              </Suspense>
+            ),
+            children: [
+              {
+                element: <RequireRole roles={['admin', 'hr']} />,
+                children: [
+                  { path: '/overview', element: <Overview /> },
+                  { path: '/analytics', element: <Analytics /> },
+                  { path: '/hr-inbox', element: <HrInbox /> },
+                ],
+              },
+              {
+                element: <RequireRole roles={['admin']} />,
+                children: [
+                  { path: '/documents', element: <Documents /> },
+                  { path: '/people', element: <People /> },
+                  { path: '/invitations', element: <Invitations /> },
+                  { path: '/settings/company', element: <CompanySettings /> },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  { path: '*', element: <NotFound /> },
+]);
+
+export default function App() {
+  return <RouterProvider router={router} fallbackElement={<FullPageLoader />} />;
+}

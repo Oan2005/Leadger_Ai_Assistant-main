@@ -1,0 +1,166 @@
+// Shapes mirror the FastAPI handlers in app/auth, app/routes and app/database/crud.
+
+export type KnownRole = 'admin' | 'hr' | 'employee';
+export type Role = KnownRole | (string & {});
+
+export interface CurrentUser {
+  user_id: string;
+  company_id: string;
+  full_name: string;
+  email: string;
+  role: Role;
+  phone: string | null;
+}
+
+export interface SignInRequest { email: string; password: string }
+export interface SignInResponse {
+  success: boolean;
+  message: string;
+  user_id: string;
+  access_token: string;
+  refresh_token: string;
+}
+
+export interface SignUpRequest {
+  company_name: string;
+  full_name: string;
+  email: string;
+  password: string;
+  namespace: string;
+  phone: string;
+}
+export interface SignUpResponse {
+  success: boolean;
+  data: { user_id: string; email: string; full_name: string; company_id: string; role: string; namespace: string };
+}
+
+export interface RefreshResponse { success: boolean; access_token: string; refresh_token: string }
+
+export interface InvitationValidation { valid: boolean; email: string; role: Role; company_id: string }
+export interface InvitedSignupRequest { token: string; password: string; full_name: string }
+export interface InvitedSignupResponse { full_name: string; email: string; message: string }
+
+export interface InviteRequest { email: string; role: Role; phone: string }
+export interface InviteResponse { success: boolean; data: { email: string; role: Role }; invite_url: string; email_sent: boolean; email_error: string | null }
+
+export type InvitationStatus = 'pending' | 'accepted' | 'expired' | 'revoked';
+
+/** One row of GET /admin/invitations (app/routes/invitations_route.py). */
+export interface Invitation {
+  id: string;
+  email: string;
+  phone: string | null;
+  role: Role;
+  status: InvitationStatus;
+  created_at: string;
+  expires_at: string;
+  accepted_at: string | null;
+  revoked_at: string | null;
+  /** Full names of the admins involved; null when that admin has since been removed. */
+  invited_by: string | null;
+  revoked_by: string | null;
+}
+export interface InvitationListResponse { invitations: Invitation[] }
+export interface RevokeInvitationResponse { success: boolean; invitation: Invitation }
+
+export interface CompanyMember {
+  user_id: string;
+  company_id: string;
+  full_name: string;
+  email: string;
+  role: Role;
+  phone: string | null;
+  created_at: string | null;
+}
+
+export interface UpdateMemberRequest { full_name?: string; phone?: string; role?: Role }
+export interface UpdateProfileRequest { full_name?: string; phone?: string }
+
+export interface UploadResponse {
+  status: boolean;
+  message: string;
+  document_id: string;
+  filename: string;
+  total_chunks: number;
+  version: number;
+  /** The document this upload replaced, when it was uploaded with `replace`. */
+  replaced_document_id: string | null;
+}
+/** The `detail` of a 409 from POST /upload. */
+export interface DuplicateUploadDetail {
+  code: 'duplicate_content' | 'filename_exists';
+  message: string;
+  existing: { document_id: string; filename: string; version: number; status: 'ready' | 'archived'; total_chunks: number };
+}
+export interface DocumentActionResponse { status: boolean; message: string; document_id?: string }
+
+export interface StorageUsage {
+  namespace: string;
+  used: number;
+  remaining: number | null;
+  limit: number | null;
+  percent: number;
+}
+
+/** A file the answer cites, with the sections (heading paths) of the cited parts. */
+export interface AnswerSource { document_id: string; filename: string | null; sections: string[] }
+
+export interface ChatResponse {
+  answer: string;
+  confidence: number;
+  sources?: AnswerSource[];
+  session_id: string;
+  /** This turn's id: pass it when sending the question to HR. */
+  conversation_id?: string;
+}
+
+/* ---------- HR requests (app/routes/hr_requests_route.py) ---------- */
+
+export type HrRequestStatus = 'open' | 'answered' | 'closed';
+
+export interface HrRequest {
+  request_id: string;
+  conversation_id: string | null;
+  question: string;
+  status: HrRequestStatus;
+  hr_reply: string | null;
+  created_at: string;
+  handled_at: string | null;
+}
+
+/** A request in the HR queue: who asked, what the assistant had answered, and who handled it. */
+export interface HrQueueItem extends HrRequest {
+  asker_id: string;
+  asker_name: string | null;
+  asker_email: string;
+  handled_by_name: string | null;
+  assistant_answer: string | null;
+  assistant_confidence: number | null;
+}
+
+/** A previous question and its answer, sent so the assistant understands follow-up questions. */
+export interface PreviousTurn { question: string; answer: string }
+
+export type ChatStreamEvent =
+  | { type: 'delta'; text: string }
+  | ({ type: 'done' } & ChatResponse)
+  | { type: 'error'; detail: string };
+
+export interface AnalyticsOverview {
+  active_users: number;
+  total_questions: number;
+  avg_confidence: number | null;
+  avg_response_time_ms: number | null;
+  unresolved_questions: number;
+  hr_reviews: number;
+}
+export interface CountByLabel { label: string; count: number }
+export interface DailyCount { date: string; count: number }
+export interface CompanyAnalytics {
+  overview: AnalyticsOverview;
+  sentiment: CountByLabel[];
+  topics: CountByLabel[];
+  questionsOverTime: DailyCount[];
+}
+export interface RecentActivity { conversation_id: string; employee: string; topic: string | null; created_at: string }
+export interface DashboardData extends CompanyAnalytics { recentActivity: RecentActivity[] }

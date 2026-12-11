@@ -1,0 +1,143 @@
+import type {
+  CompanyAnalytics,
+  CompanyMember,
+  CountByLabel,
+  DailyCount,
+  DashboardData,
+  RecentActivity,
+  StorageUsage,
+} from './types';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/;
+const PHONE = /^\+?[\d\s().-]{4,}$/;
+const ROLES = new Set(['admin', 'hr', 'employee']);
+
+const num = (v: unknown, fallback = 0) => {
+  const n = typeof v === 'number' ? v : typeof v === 'string' ? parseFloat(v) : NaN;
+  return Number.isFinite(n) ? n : fallback;
+};
+const numOrNull = (v: unknown) => {
+  const n = num(v, NaN);
+  return Number.isFinite(n) ? n : null;
+};
+
+/**
+ * GET /company/users returns raw `SELECT *` rows (positional arrays), so fields are
+ * identified by shape: UUIDs (user_id first, then company_id), email, role, timestamp, phone, name.
+ */
+export function toMember(row: unknown): CompanyMember | null {
+  if (row && typeof row === 'object' && !Array.isArray(row)) {
+    const r = row as Record<string, unknown>;
+    if (typeof r.user_id !== 'string') return null;
+    return {
+      user_id: r.user_id,
+      company_id: String(r.company_id ?? ''),
+      full_name: String(r.full_name ?? ''),
+      email: String(r.email ?? ''),
+      role: String(r.role ?? 'employee'),
+      phone: r.phone ? String(r.phone) : null,
+      created_at: r.created_at ? String(r.created_at) : null,
+    };
+  }
+  if (!Array.isArray(row)) return null;
+
+  const strings = row.filter((v): v is string => typeof v === 'string');
+  const used = new Set<string>();
+  const take = (pred: (s: string) => boolean) => {
+    const hit = strings.find((s) => !used.has(s) && pred(s));
+    if (hit !== undefined) used.add(hit);
+    return hit;
+  };
+
+  const user_id = take((s) => UUID.test(s));
+  const company_id = take((s) => UUID.test(s));
+  const email = take((s) => s.includes('@'));
+  const role = take((s) => ROLES.has(s.toLowerCase()));
+  const created_at = take((s) => ISO_DATE.test(s));
+  const phone = take((s) => PHONE.test(s));
+  const full_name = take((s) => s.trim().length > 0);
+
+  if (!user_id) return null;
+  return {
+    user_id,
+    company_id: company_id ?? '',
+    full_name: full_name ?? '',
+    email: email ?? '',
+    role: role ?? 'employee',
+    phone: phone ?? null,
+    created_at: created_at ?? null,
+  };
+}
+
+export function toMembers(body: unknown): CompanyMember[] {
+  const rows = (body as { users?: unknown[] } | null)?.users;
+  if (!Array.isArray(rows)) return [];
+  return rows.map(toMember).filter((m): m is CompanyMember => m !== null);
+}
+
+export function toStorage(body: unknown): StorageUsage {
+  const kb = (body as { knowleadge_base?: Record<string, unknown> } | null)?.knowleadge_base;
+  if (!kb) throw new Error('Storage information is unavailable.');
+  const used = num(kb.used_vectors);
+  const remainingRaw = num(kb.remaining_vectors);
+  // The backend reports remaining=0 when nothing is stored yet, so the limit is only known once used > 0.
+  const remaining = used > 0 ? remainingRaw : null;
+  const limit = remaining !== null ? used + remaining : null;
+  return {
+    namespace: String(kb.namespace_name ?? ''),
+    used,
+    remaining,
+    limit,
+    percent: Math.min(100, Math.max(0, num(kb.usage_precentage))),
+  };
+}
+
+const counts = (rows: unknown, key: string): CountByLabel[] =>
+  Array.isArray(rows)
+    ? rows
+        .map((r) => ({ label: String((r as Record<string, unknown>)[key] ?? 'unclassified'), count: num((r as Record<string, unknown>).count) }))
+        .sort((a, b) => b.count - a.count)
+    : [];
+
+const daily = (rows: unknown): DailyCount[] =>
+  Array.isArray(rows)
+    ? rows.map((r) => {
+        const o = r as Record<string, unknown>;
+        return { date: String(o.date ?? '').slice(0, 10), count: num(o.questions ?? o.count) };
+      })
+    : [];
+
+export function toAnalytics(body: unknown): CompanyAnalytics {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const o = (b.overview ?? {}) as Record<string, unknown>;
+  return {
+    overview: {
+      active_users: num(o.active_users),
+      total_questions: num(o.total_questions),
+      avg_confidence: numOrNull(o.avg_confidence),
+      avg_response_time_ms: numOrNull(o.avg_response_time_ms),
+      unresolved_questions: num(o.unresolved_questions),
+      hr_reviews: num(o.hr_reviews),
+    },
+    sentiment: counts(b.sentiment_distribution, 'sentiment'),
+    topics: counts(b.topics, 'topic'),
+    questionsOverTime: daily(b.questions_over_time),
+  };
+}
+
+export function toDashboard(body: unknown): DashboardData {
+  const raw = (body as { recent_activities?: unknown[] } | null)?.recent_activities;
+  const recentActivity: RecentActivity[] = Array.isArray(raw)
+    ? raw.map((r) => {
+        const o = r as Record<string, unknown>;
+        return {
+          conversation_id: String(o.conversation_id ?? ''),
+          employee: String(o.employee ?? 'Unknown'),
+          topic: o.topic ? String(o.topic) : null,
+          created_at: String(o.created_at ?? ''),
+        };
+      })
+    : [];
+  return { ...toAnalytics(body), recentActivity };
+}

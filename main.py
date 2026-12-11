@@ -13,6 +13,7 @@ from app.routes.company_route import company_route
 from app.routes.Admin_document_operations import admin_router
 from app.routes.analysis_metrics_route import analysis_chat_route
 from app.routes.invitations_route import invitations_route
+from app.routes.hr_requests_route import hr_requests_route
 
 
 @asynccontextmanager
@@ -55,6 +56,9 @@ app.include_router(namespace_route)
 
 #Endpoint for admins to list their company's invitations and revoke pending ones
 app.include_router(invitations_route)
+
+#Employees send questions to HR; HR and admins reply (HR escalation)
+app.include_router(hr_requests_route)
 
 
 

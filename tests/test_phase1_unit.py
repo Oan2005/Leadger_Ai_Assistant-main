@@ -356,7 +356,7 @@ class ChatRouteMalformedReplyTests(unittest.TestCase):
     def test_valid_reply_keeps_the_response_contract(self):
         res = self.ask('{"answer": "21 days.", "confidence": 0.9}')
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.json(), {"answer": "21 days.", "confidence": 0.9, "sources": [], "session_id": "s1", "cached": False})
+        self.assertEqual(support.without_turn_id(res.json()), {"answer": "21 days.", "confidence": 0.9, "sources": [], "session_id": "s1", "cached": False})
 
     def test_unreadable_reply_is_a_502_with_a_readable_message_not_a_500(self):
         res = self.ask("I think it's 21 days")
@@ -367,7 +367,7 @@ class ChatRouteMalformedReplyTests(unittest.TestCase):
     def test_stream_with_cut_off_json_but_complete_answer_finishes_with_zero_confidence(self):
         events = self.stream('{"answer": "You get 21 days.", "confidence": 0.')
         self.assertEqual("".join(e["text"] for e in events if e["type"] == "delta"), "You get 21 days.")
-        self.assertEqual(events[-1], {"type": "done", "answer": "You get 21 days.", "confidence": 0.0,
+        self.assertEqual(support.without_turn_id(events[-1]), {"type": "done", "answer": "You get 21 days.", "confidence": 0.0,
                                       "sources": [], "session_id": "s1", "cached": False})
         persisted = self.pool.submit.call_args_list[0].args
         self.assertEqual(persisted[5:7], ("You get 21 days.", 0.0))

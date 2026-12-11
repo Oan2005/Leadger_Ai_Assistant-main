@@ -87,3 +87,12 @@ _stub(
 )
 _stub("app.RAG.chunking.Parse_Documents", Parse_Doc_for_Rag=mock.MagicMock())
 _stub("app.RAG.ingestion.extraction_process", extract_to_objects=mock.MagicMock())
+
+
+def without_turn_id(payload: dict) -> dict:
+    """A chat response or done event without its per-turn ``conversation_id``, which must be a UUID
+    (it is random, so exact-match assertions compare the rest)."""
+    import uuid as _uuid
+    payload = dict(payload)
+    _uuid.UUID(payload.pop("conversation_id"))
+    return payload

@@ -95,12 +95,12 @@ class NoDocumentsRouteTests(unittest.TestCase):
 
     def test_greeting_gets_a_friendly_reply_and_is_persisted(self):
         greeting = REPLIES[("greeting", "en")]
-        self.assertEqual(self.ask("hello?"), {"answer": greeting, "confidence": small_talk.CONFIDENCE,
+        self.assertEqual(support.without_turn_id(self.ask("hello?")), {"answer": greeting, "confidence": small_talk.CONFIDENCE,
                                              "sources": [], "session_id": "s1", "cached": False})
         self.assertEqual(self.persisted(), (greeting, small_talk.CONFIDENCE))
 
     def test_unanswerable_question_still_gets_the_contact_hr_reply(self):
-        self.assertEqual(self.ask("what is the travel policy for business trips"),
+        self.assertEqual(support.without_turn_id(self.ask("what is the travel policy for business trips")),
                          {"answer": chat._NO_DOCS_ANSWER, "confidence": chat._NO_DOCS_CONFIDENCE,
                           "sources": [], "session_id": "s1", "cached": False})
         self.assertEqual(self.persisted(), (chat._NO_DOCS_ANSWER, chat._NO_DOCS_CONFIDENCE))
@@ -108,7 +108,7 @@ class NoDocumentsRouteTests(unittest.TestCase):
     def test_stream_greeting(self):
         reply = REPLIES[("greeting", "ar")]
         events = self.stream("مرحبا")
-        self.assertEqual(events, [
+        self.assertEqual(events[:-1] + [support.without_turn_id(events[-1])], [
             {"type": "delta", "text": reply},
             {"type": "done", "answer": reply, "confidence": small_talk.CONFIDENCE, "sources": [], "session_id": "s1", "cached": False},
         ])
@@ -116,7 +116,7 @@ class NoDocumentsRouteTests(unittest.TestCase):
 
     def test_stream_unanswerable_question(self):
         events = self.stream("what's the weather today")
-        self.assertEqual(events[-1], {"type": "done", "answer": chat._NO_DOCS_ANSWER,
+        self.assertEqual(support.without_turn_id(events[-1]), {"type": "done", "answer": chat._NO_DOCS_ANSWER,
                                       "confidence": chat._NO_DOCS_CONFIDENCE, "sources": [], "session_id": "s1", "cached": False})
 
 

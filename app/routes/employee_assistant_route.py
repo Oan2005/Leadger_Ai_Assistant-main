@@ -176,9 +176,11 @@ def _persist_and_analyse(
     usage,
     docs: list[dict],
     cached: bool = False,
+    conversation_id: str | None = None,
 ) -> None:
     try:
         insert_request = create_conversation(
+            conversation_id=conversation_id,
             company_id=company_id,
             session_id=session_id,
             user_id=user_id,
@@ -209,7 +211,8 @@ def _persist_and_analyse(
         logger.exception("Analysis failed for conversation %s", conversation_id)
 
 
-def _serve_from_cache(cache_request, company_id, session_id, user_id, question, docs, start_time):
+def _serve_from_cache(cache_request, company_id, session_id, user_id, question, docs, start_time,
+                      conversation_id=None):
     hit = response_cache.lookup(cache_request) if cache_request else None
     if hit is None:
         return None
@@ -217,7 +220,7 @@ def _serve_from_cache(cache_request, company_id, session_id, user_id, question, 
     _analysis_pool.submit(response_cache.record_hit, hit)
     _analysis_pool.submit(
         _persist_and_analyse, company_id, session_id, user_id, question,
-        hit.answer, hit.confidence, response_time_ms, None, docs, True,
+        hit.answer, hit.confidence, response_time_ms, None, docs, True, conversation_id=conversation_id,
     )
     return hit
 
@@ -247,6 +250,8 @@ def employee_chat(
     context: ChatContext | None = Body(None),
 ):
     session_id = session_id or str(uuid.uuid4())
+    # This turn's id, returned to the client so it can send the turn to HR (hr_requests_route.py).
+    conversation_id = str(uuid.uuid4())
     company_id, user_id, docs, cache_request, search_question = _retrieve(
         question, current_user, question_vector, context.history if context else None,
     )
@@ -257,16 +262,17 @@ def employee_chat(
         answer, confidence = canned
         _analysis_pool.submit(
             _persist_and_analyse, company_id, session_id, user_id, question,
-            answer, confidence, 0.0, None, [],
+            answer, confidence, 0.0, None, [], conversation_id=conversation_id,
         )
         return {"answer": answer, "confidence": confidence, "sources": [], "session_id": session_id,
-                "cached": False}
+                "conversation_id": conversation_id, "cached": False}
 
     start_time = time.perf_counter()
-    hit = _serve_from_cache(cache_request, company_id, session_id, user_id, question, docs, start_time)
+    hit = _serve_from_cache(cache_request, company_id, session_id, user_id, question, docs, start_time,
+                           conversation_id)
     if hit:
         return {"answer": hit.answer, "confidence": hit.confidence, "sources": hit.sources,
-                "session_id": session_id, "cached": True}
+                "session_id": session_id, "conversation_id": conversation_id, "cached": True}
 
     chat_response = LLM_response(employee_question=search_question, docs=docs, language=language)
     response_time_ms = round((time.perf_counter() - start_time) * 1000, 3)
@@ -282,7 +288,7 @@ def employee_chat(
 
     _analysis_pool.submit(
         _persist_and_analyse, company_id, session_id, user_id, question,
-        answer, confidence, response_time_ms, chat_response["usage"], docs,
+        answer, confidence, response_time_ms, chat_response["usage"], docs, conversation_id=conversation_id,
     )
     if cache_request:
         _analysis_pool.submit(
@@ -290,7 +296,7 @@ def employee_chat(
             chat_response["usage"], chat_response["model"], sources,
         )
     return {"answer": answer, "confidence": confidence, "sources": sources, "session_id": session_id,
-            "cached": False}
+            "conversation_id": conversation_id, "cached": False}
 
 
 @employee_router.post("/employee/question/stream")
@@ -302,10 +308,13 @@ def employee_chat_stream(
     context: ChatContext | None = Body(None),
 ):
     """Server-Sent Events: `delta` events carry answer text as it is generated,
-    then a final `done` event (answer, confidence, sources, session_id, cached) or an `error` event.
+    then a final `done` event (answer, confidence, sources, session_id, conversation_id, cached) or an
+    `error` event.
     The optional JSON body (ChatContext) carries the conversation so far, for follow-up questions.
     ``sources`` lists the files the answer cites: ``[{"document_id", "filename", "sections"}]``."""
     session_id = session_id or str(uuid.uuid4())
+    # This turn's id, returned to the client so it can send the turn to HR (hr_requests_route.py).
+    conversation_id = str(uuid.uuid4())
     company_id, user_id, docs, cache_request, search_question = _retrieve(
         question, current_user, question_vector, context.history if context else None,
     )
@@ -317,19 +326,21 @@ def employee_chat_stream(
             answer, confidence = canned
             _analysis_pool.submit(
                 _persist_and_analyse, company_id, session_id, user_id, question,
-                answer, confidence, 0.0, None, [],
+                answer, confidence, 0.0, None, [], conversation_id=conversation_id,
             )
             yield _sse({"type": "delta", "text": answer})
             yield _sse({"type": "done", "answer": answer, "confidence": confidence, "sources": [],
-                        "session_id": session_id, "cached": False})
+                        "session_id": session_id, "conversation_id": conversation_id, "cached": False})
             return
 
         start_time = time.perf_counter()
-        hit = _serve_from_cache(cache_request, company_id, session_id, user_id, question, docs, start_time)
+        hit = _serve_from_cache(cache_request, company_id, session_id, user_id, question, docs, start_time,
+                               conversation_id)
         if hit:
             yield _sse({"type": "delta", "text": hit.answer})
             yield _sse({"type": "done", "answer": hit.answer, "confidence": hit.confidence,
-                        "sources": hit.sources, "session_id": session_id, "cached": True})
+                        "sources": hit.sources, "session_id": session_id, "conversation_id": conversation_id,
+                        "cached": True})
             return
 
         result = None
@@ -350,6 +361,7 @@ def employee_chat_stream(
         _analysis_pool.submit(
             _persist_and_analyse, company_id, session_id, user_id, question,
             result["answer"], confidence, response_time_ms, result["usage"], docs,
+            conversation_id=conversation_id,
         )
         if cache_request:
             _analysis_pool.submit(
@@ -357,7 +369,7 @@ def employee_chat_stream(
                 result["usage"], result["model"], sources,
             )
         yield _sse({"type": "done", "answer": result["answer"], "confidence": confidence, "sources": sources,
-                    "session_id": session_id, "cached": False})
+                    "session_id": session_id, "conversation_id": conversation_id, "cached": False})
 
     return StreamingResponse(
         events(),

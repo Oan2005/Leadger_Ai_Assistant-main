@@ -225,7 +225,7 @@ class RequestContextTests(AuthDbTestCase):
 
         with mock.patch.object(chat.retrieval, "pinecone_query", fake_query), \
                 mock.patch.object(chat.encoder_model, "encode", return_value=[0.0] * 4), CountBorrows() as count:
-            company_id, user_id, docs, _ = chat._retrieve("How many leave days?", user)
+            company_id, user_id, docs, _, _ = chat._retrieve("How many leave days?", user)
         self.assertEqual(count.borrows, 0)  # was 2: get_user_by_id + get_namespace_by_company_id
         self.assertEqual((str(company_id), user_id, seen["namespace"]), (self.company_b, self.admin_b, "globex"))
 

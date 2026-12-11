@@ -100,6 +100,17 @@ def _embedding_text(question: str) -> str:
     return response_cache.normalize_question(question) or question
 
 
+def request_started() -> float:
+    """When the request reached the endpoint's dependencies: declared first in the chat endpoints,
+    so the recorded response time includes the session check, embedding, follow-up rewrite and
+    retrieval, not only the LLM call."""
+    return time.perf_counter()
+
+
+def _elapsed_ms(started: float) -> float:
+    return round((time.perf_counter() - started) * 1000, 3)
+
+
 def start_question_embedding(
     question: str,
     credentials: HTTPAuthorizationCredentials | None = Depends(_optional_bearer),
@@ -215,12 +226,12 @@ def _persist_and_analyse(
         logger.exception("Analysis failed for conversation %s", conversation_id)
 
 
-def _serve_from_cache(cache_request, company_id, session_id, user_id, question, docs, start_time,
+def _serve_from_cache(cache_request, company_id, session_id, user_id, question, docs, started,
                       conversation_id=None):
     hit = response_cache.lookup(cache_request) if cache_request else None
     if hit is None:
         return None
-    response_time_ms = round((time.perf_counter() - start_time) * 1000, 3)
+    response_time_ms = _elapsed_ms(started)
     _analysis_pool.submit(response_cache.record_hit, hit)
     _analysis_pool.submit(
         _persist_and_analyse, company_id, session_id, user_id, question,
@@ -249,6 +260,7 @@ def _sse(payload: dict) -> str:
 def employee_chat(
     question: str,
     session_id: str | None = None,
+    started: float = Depends(request_started),  # first, so the clock starts before anything else
     question_vector: Future | None = Depends(start_question_embedding),  # must precede current_user
     current_user=Depends(get_current_user),
     context: ChatContext | None = Body(None),
@@ -266,20 +278,19 @@ def employee_chat(
         answer, confidence = canned
         _analysis_pool.submit(
             _persist_and_analyse, company_id, session_id, user_id, question,
-            answer, confidence, 0.0, None, [], conversation_id=conversation_id,
+            answer, confidence, _elapsed_ms(started), None, [], conversation_id=conversation_id,
         )
         return {"answer": answer, "confidence": confidence, "sources": [], "session_id": session_id,
                 "conversation_id": conversation_id, "cached": False}
 
-    start_time = time.perf_counter()
-    hit = _serve_from_cache(cache_request, company_id, session_id, user_id, question, docs, start_time,
+    hit = _serve_from_cache(cache_request, company_id, session_id, user_id, question, docs, started,
                            conversation_id)
     if hit:
         return {"answer": hit.answer, "confidence": hit.confidence, "sources": hit.sources,
                 "session_id": session_id, "conversation_id": conversation_id, "cached": True}
 
     chat_response = LLM_response(employee_question=search_question, docs=docs, language=language)
-    response_time_ms = round((time.perf_counter() - start_time) * 1000, 3)
+    response_time_ms = _elapsed_ms(started)
 
     try:
         llm_response = parse_llm_answer(chat_response["response"], doc_count=len(docs))
@@ -307,6 +318,7 @@ def employee_chat(
 def employee_chat_stream(
     question: str,
     session_id: str | None = None,
+    started: float = Depends(request_started),  # first, so the clock starts before anything else
     question_vector: Future | None = Depends(start_question_embedding),  # must precede current_user
     current_user=Depends(get_current_user),
     context: ChatContext | None = Body(None),
@@ -330,15 +342,14 @@ def employee_chat_stream(
             answer, confidence = canned
             _analysis_pool.submit(
                 _persist_and_analyse, company_id, session_id, user_id, question,
-                answer, confidence, 0.0, None, [], conversation_id=conversation_id,
+                answer, confidence, _elapsed_ms(started), None, [], conversation_id=conversation_id,
             )
             yield _sse({"type": "delta", "text": answer})
             yield _sse({"type": "done", "answer": answer, "confidence": confidence, "sources": [],
                         "session_id": session_id, "conversation_id": conversation_id, "cached": False})
             return
 
-        start_time = time.perf_counter()
-        hit = _serve_from_cache(cache_request, company_id, session_id, user_id, question, docs, start_time,
+        hit = _serve_from_cache(cache_request, company_id, session_id, user_id, question, docs, started,
                                conversation_id)
         if hit:
             yield _sse({"type": "delta", "text": hit.answer})
@@ -358,7 +369,8 @@ def employee_chat_stream(
             logger.exception("Streaming answer failed for session %s", session_id)
             yield _sse({"type": "error", "detail": _STREAM_ERRORS[language]})
             return
-        response_time_ms = round((time.perf_counter() - start_time) * 1000, 3)
+        # Until the whole answer has streamed: what the employee waited for a complete answer.
+        response_time_ms = _elapsed_ms(started)
         confidence = answer_confidence.blended_confidence(result["confidence"], docs)
         sources = cited_sources(result.get("sources"), docs, result["answer"])
 

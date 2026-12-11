@@ -26,7 +26,7 @@ import logging
 import os
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 from dotenv import load_dotenv
@@ -107,6 +107,7 @@ class CacheHit:
     kind: str
     similarity: float
     tokens_saved: int
+    sources: list = field(default_factory=list)
 
 
 def _sha256(value) -> str:
@@ -210,7 +211,7 @@ def _semantic_match(request: CacheRequest, cached_question: str, cached_answer: 
 
 _LOOKUP_SQL = """
     SELECT c.id, c.company_id, c.cache_key, c.question_normalized, c.question_embedding,
-           c.answer, c.confidence, c.prompt_tokens + c.completion_tokens
+           c.answer, c.confidence, c.prompt_tokens + c.completion_tokens, c.sources
     FROM llm_response_cache c
     WHERE c.company_id = %(company_id)s
       AND c.generation_fp = %(generation_fp)s
@@ -246,25 +247,33 @@ def lookup(request: CacheRequest) -> CacheHit | None:
 
     query = np.asarray(request.embedding, dtype=np.float32)
     candidates = []
-    for entry_id, company_id, key, question, embedding, answer, confidence, tokens in rows:
+    for entry_id, company_id, key, question, embedding, answer, confidence, tokens, sources in rows:
         # The SQL already filters by company; checked again so no query change can leak entries.
         if str(company_id) != request.company_id:
             continue
         if key == request.cache_key:
-            return _hit(entry_id, company_id, answer, confidence, "exact", 1.0, tokens)
+            return _hit(entry_id, company_id, answer, confidence, "exact", 1.0, tokens, sources)
         similarity = float(query @ np.asarray(embedding, dtype=np.float32))
-        candidates.append((similarity, entry_id, company_id, question, answer, confidence, tokens))
+        candidates.append((similarity, entry_id, company_id, question, answer, confidence, tokens, sources))
 
-    for similarity, entry_id, company_id, question, answer, confidence, tokens in sorted(candidates, reverse=True):
+    for similarity, entry_id, company_id, question, answer, confidence, tokens, sources in sorted(
+        candidates, key=lambda c: c[0], reverse=True,
+    ):
         if _semantic_match(request, question, answer, confidence, similarity):
-            return _hit(entry_id, company_id, answer, confidence, "semantic", similarity, tokens)
+            return _hit(entry_id, company_id, answer, confidence, "semantic", similarity, tokens, sources)
     return None
 
 
-def _hit(entry_id, company_id, answer, confidence, kind, similarity, tokens) -> CacheHit:
+def _hit(entry_id, company_id, answer, confidence, kind, similarity, tokens, sources) -> CacheHit:
     logger.info("LLM cache %s hit for company %s (similarity %.3f, ~%d tokens saved)",
                 kind, company_id, similarity, tokens)
-    return CacheHit(str(entry_id), str(company_id), answer, float(confidence), kind, similarity, int(tokens))
+    # The entry was generated from these exact chunks (context_fp matches), so its sources still apply.
+    return CacheHit(str(entry_id), str(company_id), answer, float(confidence), kind, similarity, int(tokens),
+                    sources if isinstance(sources, list) else [])
+
+
+def says_not_found(answer) -> bool:
+    return isinstance(answer, str) and any(marker in answer.casefold() for marker in _NOT_FOUND)
 
 
 def unstorable_reason(answer, confidence) -> str | None:
@@ -276,7 +285,7 @@ def unstorable_reason(answer, confidence) -> str | None:
         return "confidence is not a number"
     if confidence < MIN_CONFIDENCE_TO_STORE:
         return "low confidence"
-    if any(marker in answer.casefold() for marker in _NOT_FOUND):
+    if says_not_found(answer):
         return "answer says the information was not found"
     return None
 
@@ -284,14 +293,15 @@ def unstorable_reason(answer, confidence) -> str | None:
 _STORE_SQL = """
     INSERT INTO llm_response_cache (
         company_id, cache_key, generation_fp, context_fp, question_normalized, question_embedding,
-        answer, confidence, document_ids, model, prompt_tokens, completion_tokens, expires_at
+        answer, confidence, document_ids, model, prompt_tokens, completion_tokens, expires_at, sources
     )
-    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::uuid[], %s, %s, %s, NOW() + %s * INTERVAL '1 hour')
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::uuid[], %s, %s, %s, NOW() + %s * INTERVAL '1 hour', %s::jsonb)
     ON CONFLICT (company_id, cache_key) DO NOTHING
 """
 
 
-def store(request: CacheRequest, answer, confidence, usage=None, model: str | None = None) -> bool:
+def store(request: CacheRequest, answer, confidence, usage=None, model: str | None = None,
+          sources: list | None = None) -> bool:
     """Save a freshly generated answer. Only complete, well-supported answers are kept."""
     reason = unstorable_reason(answer, confidence)
     if reason:
@@ -308,7 +318,7 @@ def store(request: CacheRequest, answer, confidence, usage=None, model: str | No
                 request.question, list(request.embedding), answer, float(confidence),
                 list(request.document_ids), model,
                 getattr(usage, "prompt_tokens", 0) or 0, getattr(usage, "completion_tokens", 0) or 0,
-                TTL_HOURS,
+                TTL_HOURS, json.dumps(sources or [], ensure_ascii=False),
             ))
             return cur.rowcount == 1
     except Exception:

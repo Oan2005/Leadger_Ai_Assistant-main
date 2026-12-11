@@ -144,14 +144,18 @@ Your response MUST be a JSON object matching this exact structure:
 
 {
   "answer": "string",
+  "sources": [1, 3],
   "confidence": 0.0
 }
 
 Rules:
 - The key "answer" MUST be exactly "answer".
+- The key "sources" MUST be exactly "sources".
 - The key "confidence" MUST be exactly "confidence".
 - Never use any part of the answer as a JSON key.
 - Never create additional keys.
+- "sources" lists the numbers of the documents (Document 1, Document 2, ...) whose content the answer actually uses. Do not list documents you only read but did not use. Use [] when the answer uses no document, for example a greeting or when the documents do not answer the question.
+- Do not mention document numbers or sources inside "answer"; they are shown to the employee separately.
 - "confidence" must be a JSON number between 0 and 1.
 - Return JSON only.
 """
@@ -236,9 +240,10 @@ def LLM_response_stream(employee_question: str, docs: list[dict]):
     finally:
         stream.close()
 
-    parsed = parse_llm_answer("".join(raw))
+    parsed = parse_llm_answer("".join(raw), doc_count=len(docs))
     yield "done", {
         "answer": parsed["answer"],
+        "sources": parsed["sources"],
         "confidence": parsed["confidence"],
         "usage": usage,
         "model": model,
@@ -338,8 +343,28 @@ def _confidence(value) -> float:
     return min(max(number, 0.0), 1.0)
 
 
-def parse_llm_answer(raw) -> dict:
-    """Turn the model's reply into ``{"answer": str, "confidence": float in [0, 1]}``.
+def _sources(value, doc_count: int | None) -> list[int]:
+    """The cited document numbers: valid 1-based ints, deduplicated, in the order given. Anything
+    malformed is dropped rather than failing the answer."""
+    if not isinstance(value, list):
+        return []
+    out = []
+    for item in value:
+        if isinstance(item, bool):
+            continue
+        if isinstance(item, str) and item.strip().isdigit():
+            item = int(item.strip())
+        if isinstance(item, float) and item.is_integer():
+            item = int(item)
+        if isinstance(item, int) and item >= 1 and (doc_count is None or item <= doc_count) and item not in out:
+            out.append(item)
+    return out
+
+
+def parse_llm_answer(raw, doc_count: int | None = None) -> dict:
+    """Turn the model's reply into ``{"answer": str, "sources": [int], "confidence": float in [0, 1]}``.
+
+    ``sources`` are the 1-based numbers of the documents the answer cites (see _sources).
 
     Accepts the JSON object the prompt asks for, also when it is wrapped in a code fence or
     prose. When the JSON is cut off or broken after a complete "answer" string, that answer is
@@ -350,8 +375,10 @@ def parse_llm_answer(raw) -> dict:
     text = _CODE_FENCE.sub("", raw.strip()).strip()
 
     obj = _as_object(text)
+    sources = []
     if isinstance(obj, dict):
         answer, confidence = obj.get("answer"), obj.get("confidence")
+        sources = _sources(obj.get("sources"), doc_count)
     else:
         extractor = _AnswerExtractor()
         answer = extractor.feed(text)
@@ -361,7 +388,7 @@ def parse_llm_answer(raw) -> dict:
 
     if not isinstance(answer, str) or not answer.strip():
         raise MalformedLLMResponse("reply has no answer text")
-    return {"answer": answer, "confidence": _confidence(confidence)}
+    return {"answer": answer, "sources": sources, "confidence": _confidence(confidence)}
 
 
 _MODEL = "inclusionai/ling-3.0-flash"

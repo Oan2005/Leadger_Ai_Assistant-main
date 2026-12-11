@@ -287,7 +287,7 @@ class ParseLLMAnswerTests(unittest.TestCase):
         return LLM.parse_llm_answer(raw)
 
     def test_valid_reply(self):
-        self.assertEqual(self.parse('{"answer": "21 days.", "confidence": 0.92}'), {"answer": "21 days.", "confidence": 0.92})
+        self.assertEqual(self.parse('{"answer": "21 days.", "confidence": 0.92}'), {"answer": "21 days.", "sources": [], "confidence": 0.92})
 
     def test_code_fence_and_surrounding_prose(self):
         self.assertEqual(self.parse('```json\n{"answer": "Yes.", "confidence": 0.8}\n```')["answer"], "Yes.")
@@ -302,7 +302,7 @@ class ParseLLMAnswerTests(unittest.TestCase):
 
     def test_truncated_json_with_a_complete_answer_keeps_the_answer(self):
         self.assertEqual(self.parse('{"answer": "Line one\\nLine \\"two\\"", "confid'),
-                         {"answer": 'Line one\nLine "two"', "confidence": 0.0})
+                         {"answer": 'Line one\nLine "two"', "sources": [], "confidence": 0.0})
 
     def test_unusable_replies_raise_a_typed_error(self):
         for raw in (None, "", "   ", "Sorry, I can't help.", '{"answer": "cut off mid-sent',
@@ -356,7 +356,7 @@ class ChatRouteMalformedReplyTests(unittest.TestCase):
     def test_valid_reply_keeps_the_response_contract(self):
         res = self.ask('{"answer": "21 days.", "confidence": 0.9}')
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.json(), {"answer": "21 days.", "confidence": 0.9, "session_id": "s1", "cached": False})
+        self.assertEqual(res.json(), {"answer": "21 days.", "confidence": 0.9, "sources": [], "session_id": "s1", "cached": False})
 
     def test_unreadable_reply_is_a_502_with_a_readable_message_not_a_500(self):
         res = self.ask("I think it's 21 days")
@@ -368,7 +368,7 @@ class ChatRouteMalformedReplyTests(unittest.TestCase):
         events = self.stream('{"answer": "You get 21 days.", "confidence": 0.')
         self.assertEqual("".join(e["text"] for e in events if e["type"] == "delta"), "You get 21 days.")
         self.assertEqual(events[-1], {"type": "done", "answer": "You get 21 days.", "confidence": 0.0,
-                                      "session_id": "s1", "cached": False})
+                                      "sources": [], "session_id": "s1", "cached": False})
         persisted = self.pool.submit.call_args_list[0].args
         self.assertEqual(persisted[5:7], ("You get 21 days.", 0.0))
 

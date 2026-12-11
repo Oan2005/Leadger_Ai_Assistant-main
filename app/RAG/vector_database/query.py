@@ -47,7 +47,7 @@ def pinecone_query(
 
     Returns:
         list[dict]: Ranked matches with ``text``, ``retrieval_score``,
-        ``document_id``, and ``chunk_index``.  Empty when nothing useful
+        ``document_id``, ``chunk_index``, ``source`` and ``headings``.  Empty when nothing useful
         was found.
     """
     query_embedded = query_vector if query_vector is not None else encoder_model.encode(employee_question)
@@ -78,6 +78,9 @@ def pinecone_query(
             "retrieval_score": match.score,
             "document_id": match.metadata["document_id"],
             "chunk_index": match.metadata["chunk_index"],
+            # For citations (app/RAG/citations.py): the uploaded file name and the heading path.
+            "source": match.metadata.get("source"),
+            "headings": match.metadata.get("headings"),
         })
 
     return docs

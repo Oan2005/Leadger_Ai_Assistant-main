@@ -14,6 +14,7 @@ from .route_services import HTTPException
 from .route_services import get_current_user
 from .route_services import APIRouter, Depends
 from ..RAG import confidence as answer_confidence
+from ..RAG.citations import cited_sources
 from ..RAG import response_cache
 from ..RAG.language import ARABIC, ENGLISH, reply_language
 from ..RAG.small_talk import CONFIDENCE as _SMALL_TALK_CONFIDENCE, small_talk_reply
@@ -226,23 +227,26 @@ def employee_chat(
             _persist_and_analyse, company_id, session_id, user_id, question,
             answer, confidence, 0.0, None, [],
         )
-        return {"answer": answer, "confidence": confidence, "session_id": session_id, "cached": False}
+        return {"answer": answer, "confidence": confidence, "sources": [], "session_id": session_id,
+                "cached": False}
 
     start_time = time.perf_counter()
     hit = _serve_from_cache(cache_request, company_id, session_id, user_id, question, docs, start_time)
     if hit:
-        return {"answer": hit.answer, "confidence": hit.confidence, "session_id": session_id, "cached": True}
+        return {"answer": hit.answer, "confidence": hit.confidence, "sources": hit.sources,
+                "session_id": session_id, "cached": True}
 
     chat_response = LLM_response(employee_question=question, docs=docs)
     response_time_ms = round((time.perf_counter() - start_time) * 1000, 3)
 
     try:
-        llm_response = parse_llm_answer(chat_response["response"])
+        llm_response = parse_llm_answer(chat_response["response"], doc_count=len(docs))
     except MalformedLLMResponse as e:
         logger.warning("Unusable LLM reply for session %s (%s, model %s)", session_id, e, chat_response.get("model"))
         raise HTTPException(status_code=502, detail=_UNREADABLE_ANSWERS[reply_language(question)])
     answer = llm_response["answer"]
     confidence = answer_confidence.blended_confidence(llm_response["confidence"], docs)
+    sources = cited_sources(llm_response["sources"], docs, answer)
 
     _analysis_pool.submit(
         _persist_and_analyse, company_id, session_id, user_id, question,
@@ -251,9 +255,10 @@ def employee_chat(
     if cache_request:
         _analysis_pool.submit(
             response_cache.store, cache_request, answer, confidence,
-            chat_response["usage"], chat_response["model"],
+            chat_response["usage"], chat_response["model"], sources,
         )
-    return {"answer": answer, "confidence": confidence, "session_id": session_id, "cached": False}
+    return {"answer": answer, "confidence": confidence, "sources": sources, "session_id": session_id,
+            "cached": False}
 
 
 @employee_router.post("/employee/question/stream")
@@ -264,7 +269,8 @@ def employee_chat_stream(
     current_user=Depends(get_current_user)
 ):
     """Server-Sent Events: `delta` events carry answer text as it is generated,
-    then a final `done` event (answer, confidence, session_id, cached) or an `error` event."""
+    then a final `done` event (answer, confidence, sources, session_id, cached) or an `error` event.
+    ``sources`` lists the files the answer cites: ``[{"document_id", "filename", "sections"}]``."""
     session_id = session_id or str(uuid.uuid4())
     company_id, user_id, docs, cache_request = _retrieve(question, current_user, question_vector)
 
@@ -277,7 +283,7 @@ def employee_chat_stream(
                 answer, confidence, 0.0, None, [],
             )
             yield _sse({"type": "delta", "text": answer})
-            yield _sse({"type": "done", "answer": answer, "confidence": confidence,
+            yield _sse({"type": "done", "answer": answer, "confidence": confidence, "sources": [],
                         "session_id": session_id, "cached": False})
             return
 
@@ -286,7 +292,7 @@ def employee_chat_stream(
         if hit:
             yield _sse({"type": "delta", "text": hit.answer})
             yield _sse({"type": "done", "answer": hit.answer, "confidence": hit.confidence,
-                        "session_id": session_id, "cached": True})
+                        "sources": hit.sources, "session_id": session_id, "cached": True})
             return
 
         result = None
@@ -302,6 +308,7 @@ def employee_chat_stream(
             return
         response_time_ms = round((time.perf_counter() - start_time) * 1000, 3)
         confidence = answer_confidence.blended_confidence(result["confidence"], docs)
+        sources = cited_sources(result.get("sources"), docs, result["answer"])
 
         _analysis_pool.submit(
             _persist_and_analyse, company_id, session_id, user_id, question,
@@ -310,9 +317,9 @@ def employee_chat_stream(
         if cache_request:
             _analysis_pool.submit(
                 response_cache.store, cache_request, result["answer"], confidence,
-                result["usage"], result["model"],
+                result["usage"], result["model"], sources,
             )
-        yield _sse({"type": "done", "answer": result["answer"], "confidence": confidence,
+        yield _sse({"type": "done", "answer": result["answer"], "confidence": confidence, "sources": sources,
                     "session_id": session_id, "cached": False})
 
     return StreamingResponse(

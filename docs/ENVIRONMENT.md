@@ -14,7 +14,7 @@ variables in your shell/deployment environment before running the app.
 | `SMTP_PASSWORD` | For email | For Gmail, a 16-character [app password](https://myaccount.google.com/apppasswords) (requires 2-Step Verification), not your normal password. |
 | `SMTP_FROM` | No | Sender address. Defaults to `SMTP_USER`; Gmail only allows your own address or a verified alias. |
 | `APP_BASE_URL` | No | Public URL of the frontend, used to build invite links. Default `https://numeric-oven-suitcase.ngrok-free.dev`. |
-| `LLM_CACHE_ENABLED` | No | `false` turns the chat answer cache off. Default on. Needs the table from `app/database/migrations/001_llm_response_cache.sql`; without it chat still works and the cache just misses. |
+| `LLM_CACHE_ENABLED` | No | `false` turns the chat answer cache off. Default on. Needs the table from `app/database/migrations/001_llm_response_cache.sql` and the `sources` column from `005_llm_response_cache_sources.sql`; without them chat still works and the cache just misses. |
 | `LLM_CACHE_SEMANTIC` | No | `false` keeps only exact-question hits. Default on. |
 | `LLM_CACHE_TTL_HOURS` | No | How long a cached answer may be reused. Default `168` (7 days). |
 

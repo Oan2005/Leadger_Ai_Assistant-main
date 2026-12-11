@@ -13,6 +13,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from .route_services import HTTPException
 from .route_services import get_current_user
 from .route_services import APIRouter, Depends
+from ..RAG import confidence as answer_confidence
 from ..RAG import response_cache
 from ..RAG.small_talk import CONFIDENCE as _SMALL_TALK_CONFIDENCE, small_talk_reply
 from ..RAG.embedding.embedding_model import EMBEDDING_MODEL_NAME, encoder_model
@@ -49,7 +50,8 @@ _optional_bearer = HTTPBearer(auto_error=False)
 
 _CACHE_GENERATION_FP = response_cache.fingerprint(
     GENERATION_FINGERPRINT,
-    {"top_k": _TOP_K, "min_score": retrieval._MIN_SCORE, "embedding_model": EMBEDDING_MODEL_NAME},
+    {"top_k": _TOP_K, "min_score": retrieval._MIN_SCORE, "embedding_model": EMBEDDING_MODEL_NAME,
+     "confidence": answer_confidence.VERSION},
 )
 
 employee_router = APIRouter(tags=["chat"])
@@ -177,13 +179,16 @@ def _serve_from_cache(cache_request, company_id, session_id, user_id, question, 
     return hit
 
 
-def _no_docs_reply(question: str) -> tuple[str, float]:
-    """The reply when no chunk passed the relevance threshold: a friendly answer to greetings and
-    thanks, otherwise the standard "contact HR" message. The LLM is not called either way."""
+def _reply_without_llm(question: str, docs: list[dict]) -> tuple[str, float] | None:
+    """A canned reply when the LLM isn't needed: greetings, thanks and goodbyes always (even when
+    some chunk happens to pass the threshold, e.g. "مرحبا" at 0.57), and the standard "contact HR"
+    message when no chunk passed the relevance threshold. None means ask the LLM."""
     reply = small_talk_reply(question)
     if reply is not None:
         return reply, _SMALL_TALK_CONFIDENCE
-    return _NO_DOCS_ANSWER, _NO_DOCS_CONFIDENCE
+    if not docs:
+        return _NO_DOCS_ANSWER, _NO_DOCS_CONFIDENCE
+    return None
 
 
 def _sse(payload: dict) -> str:
@@ -200,8 +205,9 @@ def employee_chat(
     session_id = session_id or str(uuid.uuid4())
     company_id, user_id, docs, cache_request = _retrieve(question, current_user, question_vector)
 
-    if not docs:
-        answer, confidence = _no_docs_reply(question)
+    canned = _reply_without_llm(question, docs)
+    if canned:
+        answer, confidence = canned
         _analysis_pool.submit(
             _persist_and_analyse, company_id, session_id, user_id, question,
             answer, confidence, 0.0, None, [],
@@ -222,7 +228,7 @@ def employee_chat(
         logger.warning("Unusable LLM reply for session %s (%s, model %s)", session_id, e, chat_response.get("model"))
         raise HTTPException(status_code=502, detail=_UNREADABLE_ANSWER)
     answer = llm_response["answer"]
-    confidence = llm_response["confidence"]
+    confidence = answer_confidence.blended_confidence(llm_response["confidence"], docs)
 
     _analysis_pool.submit(
         _persist_and_analyse, company_id, session_id, user_id, question,
@@ -249,8 +255,9 @@ def employee_chat_stream(
     company_id, user_id, docs, cache_request = _retrieve(question, current_user, question_vector)
 
     def events():
-        if not docs:
-            answer, confidence = _no_docs_reply(question)
+        canned = _reply_without_llm(question, docs)
+        if canned:
+            answer, confidence = canned
             _analysis_pool.submit(
                 _persist_and_analyse, company_id, session_id, user_id, question,
                 answer, confidence, 0.0, None, [],
@@ -280,17 +287,18 @@ def employee_chat_stream(
             yield _sse({"type": "error", "detail": _STREAM_ERROR})
             return
         response_time_ms = round((time.perf_counter() - start_time) * 1000, 3)
+        confidence = answer_confidence.blended_confidence(result["confidence"], docs)
 
         _analysis_pool.submit(
             _persist_and_analyse, company_id, session_id, user_id, question,
-            result["answer"], result["confidence"], response_time_ms, result["usage"], docs,
+            result["answer"], confidence, response_time_ms, result["usage"], docs,
         )
         if cache_request:
             _analysis_pool.submit(
-                response_cache.store, cache_request, result["answer"], result["confidence"],
+                response_cache.store, cache_request, result["answer"], confidence,
                 result["usage"], result["model"],
             )
-        yield _sse({"type": "done", "answer": result["answer"], "confidence": result["confidence"],
+        yield _sse({"type": "done", "answer": result["answer"], "confidence": confidence,
                     "session_id": session_id, "cached": False})
 
     return StreamingResponse(

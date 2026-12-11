@@ -74,7 +74,7 @@ class NoDocumentsRouteTests(unittest.TestCase):
         self.pool = mock.MagicMock()
         self.llm = mock.MagicMock(side_effect=AssertionError("the LLM must not be called"))
         for p in [
-            mock.patch.object(chat, "_retrieve", return_value=("company-1", "user-1", [], None)),
+            mock.patch.object(chat, "_retrieve", side_effect=lambda q, *a: ("company-1", "user-1", [], None, q)),
             mock.patch.object(chat, "_analysis_pool", self.pool),
             mock.patch.object(chat, "LLM_response", self.llm),
             mock.patch.object(chat, "LLM_response_stream", self.llm),

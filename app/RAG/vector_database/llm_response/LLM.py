@@ -161,7 +161,9 @@ Rules:
 """
 
 
-def _build_messages(employee_question: str, docs: list[dict]) -> list[dict]:
+def _build_messages(employee_question: str, docs: list[dict], language: str | None = None) -> list[dict]:
+    """``language`` is the reply language code (app/RAG/language.py); by default the question's own.
+    A rewritten follow-up passes the language the employee wrote in."""
     context = "\n\n".join(
         f"Document {i + 1}:\n{doc['text']}"
         for i, doc in enumerate(docs)
@@ -170,7 +172,7 @@ def _build_messages(employee_question: str, docs: list[dict]) -> list[dict]:
     if not context:
         context = "No relevant HR documents were retrieved."
 
-    language = _LANGUAGE_NAMES[reply_language(employee_question)]
+    language = _LANGUAGE_NAMES[language or reply_language(employee_question)]
     user_prompt = f"""
 Employee Question:
 {employee_question}
@@ -200,9 +202,10 @@ supported by the retrieved HR documents.
 
 def LLM_response(
     employee_question: str,
-    docs: list[dict]
+    docs: list[dict],
+    language: str | None = None,
 ) -> dict:
-    response = call_llm(_build_messages(employee_question, docs))
+    response = call_llm(_build_messages(employee_question, docs, language))
 
     return {
         "response": response.choices[0].message.content,
@@ -211,11 +214,11 @@ def LLM_response(
     }
 
 
-def LLM_response_stream(employee_question: str, docs: list[dict]):
+def LLM_response_stream(employee_question: str, docs: list[dict], language: str | None = None):
     """Yield ("delta", text) as the answer streams in, then one ("done", result) with the
     parsed answer, confidence and token usage."""
     stream = call_llm(
-        _build_messages(employee_question, docs),
+        _build_messages(employee_question, docs, language),
         stream=True,
         stream_options={"include_usage": True},
     )

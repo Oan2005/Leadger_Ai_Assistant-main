@@ -72,7 +72,7 @@ class RouteTests(unittest.TestCase):
         self.pool = mock.MagicMock()
         self.docs = docs(at(0.5))  # retrieval support 0.5
         for p in [
-            mock.patch.object(chat, "_retrieve", side_effect=lambda *a: ("company-1", "user-1", self.docs, "cache-req")),
+            mock.patch.object(chat, "_retrieve", side_effect=lambda q, *a: ("company-1", "user-1", self.docs, "cache-req", q)),
             mock.patch.object(chat, "_analysis_pool", self.pool),
             mock.patch.object(chat, "_serve_from_cache", return_value=None),
         ]:
@@ -91,7 +91,7 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(self.submitted(chat.response_cache.store)[0][3], 0.45)
 
     def test_stream_reports_persists_and_caches_the_blended_confidence(self):
-        def fake_stream(employee_question, docs):
+        def fake_stream(employee_question, docs, language=None):
             yield "delta", "21 days."
             yield "done", {"answer": "21 days.", "confidence": 0.9, "usage": None, "model": "m"}
         with mock.patch.object(chat, "LLM_response_stream", fake_stream):

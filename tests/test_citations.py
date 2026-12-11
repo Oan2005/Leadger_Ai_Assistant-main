@@ -85,7 +85,7 @@ class RouteTests(unittest.TestCase):
         self.pool = mock.MagicMock()
         self.hit = None
         for p in [
-            mock.patch.object(chat, "_retrieve", side_effect=lambda *a: ("company-1", "user-1", DOCS, "cache-req")),
+            mock.patch.object(chat, "_retrieve", side_effect=lambda q, *a: ("company-1", "user-1", DOCS, "cache-req", q)),
             mock.patch.object(chat, "_analysis_pool", self.pool),
             mock.patch.object(chat, "_serve_from_cache", side_effect=lambda *a: self.hit),
         ]:
@@ -113,7 +113,7 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(res.json()["sources"], [])
 
     def test_stream_done_event_carries_the_sources(self):
-        def fake_stream(employee_question, docs):
+        def fake_stream(employee_question, docs, language=None):
             yield "delta", "21 days."
             yield "done", {"answer": "21 days.", "sources": [2], "confidence": 0.9, "usage": None, "model": "m"}
         with mock.patch.object(chat, "LLM_response_stream", fake_stream):

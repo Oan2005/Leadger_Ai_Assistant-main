@@ -55,7 +55,7 @@ class RouteTests(unittest.TestCase):
         self.client = TestClient(app)
         self.docs = []
         for p in [
-            mock.patch.object(chat, "_retrieve", side_effect=lambda *a: ("company-1", "user-1", self.docs, None)),
+            mock.patch.object(chat, "_retrieve", side_effect=lambda q, *a: ("company-1", "user-1", self.docs, None, q)),
             mock.patch.object(chat, "_analysis_pool", mock.MagicMock()),
         ]:
             p.start()

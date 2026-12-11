@@ -7,7 +7,9 @@ import time
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 
+from fastapi import Body
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .route_services import HTTPException
@@ -15,6 +17,7 @@ from .route_services import get_current_user
 from .route_services import APIRouter, Depends
 from ..RAG import confidence as answer_confidence
 from ..RAG.citations import cited_sources
+from ..RAG.follow_up import standalone_question
 from ..RAG import response_cache
 from ..RAG.language import ARABIC, ENGLISH, reply_language
 from ..RAG.small_talk import CONFIDENCE as _SMALL_TALK_CONFIDENCE, small_talk_reply
@@ -70,6 +73,18 @@ _CACHE_GENERATION_FP = response_cache.fingerprint(
 employee_router = APIRouter(tags=["chat"])
 
 
+class PreviousTurn(BaseModel):
+    question: str = Field(max_length=4000)
+    answer: str = Field("", max_length=20000)
+
+
+class ChatContext(BaseModel):
+    """Optional JSON body: the conversation so far, oldest first. Only used to understand
+    follow-up questions (app/RAG/follow_up.py); only the last few turns are read
+    (follow_up.MAX_TURNS)."""
+    history: list[PreviousTurn] = Field(default_factory=list, max_length=50)
+
+
 def _caller_namespace(current_user, company_id):
     """The caller's company namespace: from this request's auth context (read in the same query
     as the session, joined on the caller's own company), else looked up by company."""
@@ -101,8 +116,12 @@ def start_question_embedding(
     return _EMBEDDING_EXECUTOR.submit(encoder_model.encode, _embedding_text(question))
 
 
-def _retrieve(question: str, current_user, question_vector: Future | None = None):
-    """Resolve the company from the signed-in user (never from the request) and retrieve context."""
+def _retrieve(question: str, current_user, question_vector: Future | None = None, history=None):
+    """Resolve the company from the signed-in user (never from the request) and retrieve context.
+
+    Returns (company_id, user_id, docs, cache_request, search_question): ``search_question`` is the
+    question made standalone using ``history`` (the question itself when it needs no history), and
+    is what gets retrieved, answered and cached."""
     requested_info = caller_profile(current_user, get_user_by_id)
     if not requested_info:
         raise HTTPException(status_code=404, detail="User not found")
@@ -113,12 +132,21 @@ def _retrieve(question: str, current_user, question_vector: Future | None = None
         raise HTTPException(status_code=404, detail="Company not found")
 
     namespace = str(namespace).lower()
-    if question_vector is not None:
+    # Greetings and thanks get a canned reply whatever came before, so they skip the rewrite.
+    search_question = question
+    if history and small_talk_reply(question) is None:
+        search_question = standalone_question(question, history)
+    if search_question != question:
+        logger.info("Follow-up question rewritten for retrieval")
+        if question_vector is not None:
+            question_vector.cancel()  # embeds the question as typed, which is no longer searched
+        vector = encoder_model.encode(_embedding_text(search_question))
+    elif question_vector is not None:
         vector = question_vector.result()
     else:
         vector = encoder_model.encode(_embedding_text(question))
     docs = retrieval.pinecone_query(
-        employee_question=question,
+        employee_question=search_question,
         top_k=_TOP_K,
         employee_namespace=namespace,
         query_vector=vector,
@@ -129,12 +157,12 @@ def _retrieve(question: str, current_user, question_vector: Future | None = None
         # Separate cache entries per reply language: bge-m3 rates a question and its translation as
         # near-duplicates, so a shared entry would answer an Arabic question in English.
         access_scope=f"namespace:{namespace}|lang:{reply_language(question)}",
-        question=question,
+        question=search_question,
         embedding=vector,
         docs=docs,
         generation_fp=_CACHE_GENERATION_FP,
     )
-    return company_id, requested_info["user_id"], docs, cache_request
+    return company_id, requested_info["user_id"], docs, cache_request, search_question
 
 
 def _persist_and_analyse(
@@ -215,10 +243,14 @@ def employee_chat(
     question: str,
     session_id: str | None = None,
     question_vector: Future | None = Depends(start_question_embedding),  # must precede current_user
-    current_user=Depends(get_current_user)
+    current_user=Depends(get_current_user),
+    context: ChatContext | None = Body(None),
 ):
     session_id = session_id or str(uuid.uuid4())
-    company_id, user_id, docs, cache_request = _retrieve(question, current_user, question_vector)
+    company_id, user_id, docs, cache_request, search_question = _retrieve(
+        question, current_user, question_vector, context.history if context else None,
+    )
+    language = reply_language(question)  # the employee's language, also for a rewritten follow-up
 
     canned = _reply_without_llm(question, docs)
     if canned:
@@ -236,14 +268,14 @@ def employee_chat(
         return {"answer": hit.answer, "confidence": hit.confidence, "sources": hit.sources,
                 "session_id": session_id, "cached": True}
 
-    chat_response = LLM_response(employee_question=question, docs=docs)
+    chat_response = LLM_response(employee_question=search_question, docs=docs, language=language)
     response_time_ms = round((time.perf_counter() - start_time) * 1000, 3)
 
     try:
         llm_response = parse_llm_answer(chat_response["response"], doc_count=len(docs))
     except MalformedLLMResponse as e:
         logger.warning("Unusable LLM reply for session %s (%s, model %s)", session_id, e, chat_response.get("model"))
-        raise HTTPException(status_code=502, detail=_UNREADABLE_ANSWERS[reply_language(question)])
+        raise HTTPException(status_code=502, detail=_UNREADABLE_ANSWERS[language])
     answer = llm_response["answer"]
     confidence = answer_confidence.blended_confidence(llm_response["confidence"], docs)
     sources = cited_sources(llm_response["sources"], docs, answer)
@@ -266,13 +298,18 @@ def employee_chat_stream(
     question: str,
     session_id: str | None = None,
     question_vector: Future | None = Depends(start_question_embedding),  # must precede current_user
-    current_user=Depends(get_current_user)
+    current_user=Depends(get_current_user),
+    context: ChatContext | None = Body(None),
 ):
     """Server-Sent Events: `delta` events carry answer text as it is generated,
     then a final `done` event (answer, confidence, sources, session_id, cached) or an `error` event.
+    The optional JSON body (ChatContext) carries the conversation so far, for follow-up questions.
     ``sources`` lists the files the answer cites: ``[{"document_id", "filename", "sections"}]``."""
     session_id = session_id or str(uuid.uuid4())
-    company_id, user_id, docs, cache_request = _retrieve(question, current_user, question_vector)
+    company_id, user_id, docs, cache_request, search_question = _retrieve(
+        question, current_user, question_vector, context.history if context else None,
+    )
+    language = reply_language(question)  # the employee's language, also for a rewritten follow-up
 
     def events():
         canned = _reply_without_llm(question, docs)
@@ -297,14 +334,14 @@ def employee_chat_stream(
 
         result = None
         try:
-            for kind, payload in LLM_response_stream(employee_question=question, docs=docs):
+            for kind, payload in LLM_response_stream(employee_question=search_question, docs=docs, language=language):
                 if kind == "delta":
                     yield _sse({"type": "delta", "text": payload})
                 else:
                     result = payload
         except Exception:
             logger.exception("Streaming answer failed for session %s", session_id)
-            yield _sse({"type": "error", "detail": _STREAM_ERRORS[reply_language(question)]})
+            yield _sse({"type": "error", "detail": _STREAM_ERRORS[language]})
             return
         response_time_ms = round((time.perf_counter() - start_time) * 1000, 3)
         confidence = answer_confidence.blended_confidence(result["confidence"], docs)

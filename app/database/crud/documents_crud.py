@@ -10,37 +10,77 @@ class documents(BaseModel):
     status:str
     pinecone_namespace:str
     total_chunks:int
+    # SHA-256 of the uploaded file (hex); see migration 007.
+    content_sha256: str | None = None
+
+_INSERT_DOCUMENT = """
+    INSERT INTO documents (
+        document_id, company_id, uploaded_by, filename, version, status,
+        pinecone_namespace, total_chunks, content_sha256
+    )
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+    RETURNING *;
+"""
+
+
+def _insert_values(data: documents) -> tuple:
+    return (data.document_id, data.company_id, data.uploaded_by, data.filename, data.version,
+            data.status, data.pinecone_namespace, data.total_chunks, data.content_sha256)
+
+
+def find_duplicate(company_id: str, content_sha256: str, filename: str) -> dict | None:
+    """The company's live (ready or archived) document that an upload would duplicate, if any.
+
+    ``kind`` is "content" when the same bytes are already stored, which wins over "filename" when
+    another document only has the same name (compared case-insensitively, as migration 007 does)."""
+    with connect_to_database(autocommit=True) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT document_id::text, filename, version, status, total_chunks,
+                       content_sha256 IS NOT DISTINCT FROM %s AS same_content
+                FROM documents
+                WHERE company_id = %s AND status <> 'deleted'
+                  AND (content_sha256 = %s OR lower(filename) = lower(%s))
+                ORDER BY same_content DESC, uploaded_at DESC
+                LIMIT 1;
+                """,
+                (content_sha256, company_id, content_sha256, filename),
+            )
+            row = cur.fetchone()
+    if row is None:
+        return None
+    document_id, name, version, status, total_chunks, same_content = row
+    return {"kind": "content" if same_content else "filename", "document_id": document_id,
+            "filename": name, "version": version, "status": status, "total_chunks": total_chunks}
+
+
+def replace_document(old_document_id: str, data: documents) -> dict | None:
+    """Marks the old document deleted and records ``data`` in its place, in one transaction, so the
+    company never has both or neither. None when the old document is no longer live (deleted
+    meanwhile): nothing is changed then."""
+    with connect_to_database() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE documents
+                SET status = 'deleted', deleted_at = NOW(), updated_at = NOW()
+                WHERE document_id = %s AND company_id = %s AND status <> 'deleted';
+                """,
+                (old_document_id, data.company_id),
+            )
+            if cur.rowcount == 0:
+                return None
+            cur.execute(_INSERT_DOCUMENT, _insert_values(data))
+            record = cur.fetchone()
+    return {"success": True, "message": record}
+
 
 def create_documents(data: documents):
     try:
         with connect_to_database() as conn:
             with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    INSERT INTO documents (
-                        document_id,
-                        company_id,
-                        uploaded_by,
-                        filename,
-                        version,
-                        status,
-                        pinecone_namespace,
-                        total_chunks
-                    )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-                    RETURNING *;
-                    """,
-                    (
-                        data.document_id,
-                        data.company_id,
-                        data.uploaded_by,
-                        data.filename,
-                        data.version,
-                        data.status,
-                        data.pinecone_namespace,
-                        data.total_chunks,
-                    )
-                )
+                cur.execute(_INSERT_DOCUMENT, _insert_values(data))
 
                 record = cur.fetchone()
                 if record is None:

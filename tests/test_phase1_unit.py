@@ -6,6 +6,7 @@ Covers: cross-company user deletion, the shared Supabase session (logout / backg
 Pinecone namespace uniqueness, the single LLM retry layer, malformed LLM replies, and upload
 integrity / archive pagination. The database-level checks live in tests/test_phase1_db.py.
 """
+import hashlib
 import importlib.util
 import json
 import time
@@ -20,6 +21,7 @@ import httpx  # noqa: E402
 import openai  # noqa: E402
 from fastapi import FastAPI, HTTPException  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+from psycopg2.errors import UniqueViolation  # noqa: E402
 from pydantic import ValidationError  # noqa: E402
 from supabase_auth.errors import AuthApiError  # noqa: E402
 
@@ -423,7 +425,7 @@ class PineconeOperationTests(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 503)
 
 
-class UploadRouteTests(unittest.TestCase):
+class UploadRouteBase(unittest.TestCase):
     def setUp(self):
         self.client = app_with(uploads.admin_router, overrides={
             user_auth.require_admin: lambda: SimpleNamespace(id="admin-a"),
@@ -439,20 +441,27 @@ class UploadRouteTests(unittest.TestCase):
             "insert_chunks": mock.MagicMock(return_value={"upserted_count": 3}),
             "create_documents": mock.MagicMock(return_value={"success": True, "message": ()}),
             "delete_chunks": mock.MagicMock(return_value={"status": "success"}),
+            "find_duplicate": mock.MagicMock(return_value=None),
+            "replace_document": mock.MagicMock(return_value={"success": True, "message": ()}),
+            "invalidate_document": mock.MagicMock(),
         }
         for name, value in self.mocks.items():
             p = mock.patch.object(uploads, name, value)
             p.start()
             self.addCleanup(p.stop)
 
-    def upload(self):
-        return self.client.post("/upload", files={"file": ("leave-policy.pdf", b"%PDF-1.4 test", "application/pdf")})
+    def upload(self, replace=None):
+        query = "" if replace is None else f"?replace={str(replace).lower()}"
+        return self.client.post(f"/upload{query}", files={"file": ("leave-policy.pdf", b"%PDF-1.4 test", "application/pdf")})
 
+
+class UploadRouteTests(UploadRouteBase):
     def test_chunk_count_excludes_the_placeholder(self):
         res = self.upload()
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json(), {"status": True, "message": "Document uploaded successfully.",
-                                      "document_id": "doc-1", "filename": "leave-policy.pdf", "total_chunks": 3})
+                                      "document_id": "doc-1", "filename": "leave-policy.pdf", "total_chunks": 3,
+                                      "version": 1, "replaced_document_id": None})
         self.mocks["can_add_to_namespace"].assert_called_once_with(company_id="company-a", vectors_numbers=3)
         self.assertEqual(len(self.mocks["insert_chunks"].call_args.args[0]), 3)
         self.assertEqual(self.mocks["create_documents"].call_args.kwargs["data"].total_chunks, 3)
@@ -491,6 +500,99 @@ class UploadRouteTests(unittest.TestCase):
         res = self.upload()
         self.assertEqual(res.status_code, 413)
         self.mocks["insert_chunks"].assert_not_called()
+
+
+class DuplicateUploadTests(UploadRouteBase):
+    """The duplicate-upload policy (migration 007): same bytes are refused, same name needs `replace`."""
+
+    SHA = hashlib.sha256(b"%PDF-1.4 test").hexdigest()
+
+    def existing(self, kind, status="ready"):
+        return {"kind": kind, "document_id": "old-doc", "filename": "Leave-Policy.pdf", "version": 2,
+                "status": status, "total_chunks": 5}
+
+    def assert_nothing_processed(self):
+        self.mocks["extract_to_objects"].assert_not_called()
+        self.mocks["insert_chunks"].assert_not_called()
+        self.mocks["create_documents"].assert_not_called()
+        self.mocks["replace_document"].assert_not_called()
+
+    def test_the_check_uses_the_content_hash_and_file_name(self):
+        self.upload()
+        self.mocks["find_duplicate"].assert_called_once_with("company-a", self.SHA, "leave-policy.pdf")
+        self.assertEqual(self.mocks["create_documents"].call_args.kwargs["data"].content_sha256, self.SHA)
+
+    def test_the_same_content_is_refused_even_with_replace(self):
+        self.mocks["find_duplicate"].return_value = self.existing("content")
+        for replace in (None, True):
+            with self.subTest(replace=replace):
+                res = self.upload(replace)
+                self.assertEqual(res.status_code, 409)
+                detail = res.json()["detail"]
+                self.assertEqual(detail["code"], "duplicate_content")
+                self.assertEqual(detail["existing"]["document_id"], "old-doc")
+                self.assertIn("“Leave-Policy.pdf”", detail["message"])
+                self.assert_nothing_processed()
+
+    def test_an_archived_copy_is_pointed_out(self):
+        self.mocks["find_duplicate"].return_value = self.existing("content", status="archived")
+        detail = self.upload().json()["detail"]
+        self.assertIn("archived document", detail["message"])
+        self.assertIn("Restore it", detail["message"])
+
+    def test_an_existing_name_needs_replace(self):
+        self.mocks["find_duplicate"].return_value = self.existing("filename")
+        for replace in (None, False):
+            with self.subTest(replace=replace):
+                res = self.upload(replace)
+                self.assertEqual(res.status_code, 409)
+                self.assertEqual(res.json()["detail"]["code"], "filename_exists")
+                self.assertIn("version 2", res.json()["detail"]["message"])
+                self.assert_nothing_processed()
+
+    def test_replace_records_the_next_version_and_retires_the_old_one(self):
+        self.mocks["find_duplicate"].return_value = self.existing("filename")
+        res = self.upload(replace=True)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["version"], 3)
+        self.assertEqual(res.json()["replaced_document_id"], "old-doc")
+        old_id, doc = self.mocks["replace_document"].call_args.args
+        self.assertEqual((old_id, doc.version, doc.document_id, doc.content_sha256), ("old-doc", 3, "doc-1", self.SHA))
+        self.mocks["create_documents"].assert_not_called()
+        # The old version's 5 chunks are freed, so only the difference counts against the quota.
+        self.mocks["can_add_to_namespace"].assert_called_once_with(company_id="company-a", vectors_numbers=-2)
+        self.mocks["delete_chunks"].assert_called_once_with("old-doc", "acme")
+        self.mocks["invalidate_document"].assert_called_once_with("company-a", "old-doc")
+
+    def test_replace_without_an_existing_document_is_a_plain_upload(self):
+        res = self.upload(replace=True)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual((res.json()["version"], res.json()["replaced_document_id"]), (1, None))
+        self.mocks["replace_document"].assert_not_called()
+        self.mocks["create_documents"].assert_called_once()
+
+    def test_a_replaced_document_removed_meanwhile_rolls_back(self):
+        self.mocks["find_duplicate"].return_value = self.existing("filename")
+        self.mocks["replace_document"].return_value = None
+        res = self.upload(replace=True)
+        self.assertEqual(res.status_code, 409)
+        self.mocks["delete_chunks"].assert_called_once_with("doc-1", "acme")
+        self.mocks["invalidate_document"].assert_not_called()
+
+    def test_a_lost_race_rolls_back(self):
+        self.mocks["create_documents"].side_effect = UniqueViolation()
+        res = self.upload()
+        self.assertEqual(res.status_code, 409)
+        self.mocks["delete_chunks"].assert_called_once_with("doc-1", "acme")
+
+    def test_failing_to_remove_the_old_chunks_still_succeeds(self):
+        self.mocks["find_duplicate"].return_value = self.existing("filename")
+        self.mocks["delete_chunks"].side_effect = RuntimeError("pinecone down")
+        with self.assertLogs(uploads.logger, "ERROR") as logs:
+            res = self.upload(replace=True)
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("old-doc", logs.output[0])
+        self.mocks["invalidate_document"].assert_called_once_with("company-a", "old-doc")
 
 
 if __name__ == "__main__":

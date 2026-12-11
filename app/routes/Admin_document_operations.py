@@ -8,11 +8,15 @@ company documents in the knowledge base.
 from app.auth.user_auth import caller_profile
 import asyncio
 import functools
+import hashlib
 import logging
 import os.path
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+from fastapi import Query
+from psycopg2.errors import UniqueViolation
 
 from .route_services import APIRouter, UploadFile, File, Depends, HTTPException
 from .route_services import Parse_Doc_for_Rag
@@ -29,6 +33,7 @@ from .route_services import get_user_by_id, require_admin
 from ..RAG.vector_database.pincecone_operations import delete_chunks, status_documents
 from ..database.crud.company_crud import can_add_to_namespace
 from ..RAG.response_cache import invalidate_document
+from ..database.crud.documents_crud import find_duplicate, replace_document
 
 admin_router = APIRouter(tags=["admin-documents"])
 logger = logging.getLogger(__name__)
@@ -121,19 +126,66 @@ _INGEST_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ingest"
 @admin_router.post("/upload")
 async def upload_documents(
     file: UploadFile = File(...),
+    replace: bool = Query(False, description="Replace the company's document with the same file name, as its next version."),
     current_user=Depends(require_admin),
 ):
     """
     Upload and ingest a document into the company's vector database.
+
+    Duplicates (see _check_duplicate): the same file again is refused with 409 `duplicate_content`;
+    a different file under an existing name is refused with 409 `filename_exists` unless `replace`
+    is set, which makes it that document's next version.
     """
     contents = await file.read()
     loop = asyncio.get_running_loop()
     return await loop.run_in_executor(
-        _INGEST_EXECUTOR, functools.partial(_ingest_upload, file.filename, contents, current_user)
+        _INGEST_EXECUTOR, functools.partial(_ingest_upload, file.filename, contents, current_user, replace)
     )
 
 
-def _ingest_upload(filename, contents: bytes, current_user):
+def _conflict(code: str, message: str, existing: dict) -> HTTPException:
+    return HTTPException(status_code=409, detail={"code": code, "message": message, "existing": existing})
+
+
+def _check_duplicate(company_id: str, content_sha256: str, filename: str, replace: bool) -> dict | None:
+    """Refuses an upload that would duplicate a live document of the company; returns the document a
+    confirmed replacement supersedes, or None for a new document. Runs before the expensive parsing."""
+    existing = find_duplicate(company_id, content_sha256, filename)
+    if existing is None:
+        return None
+    if existing["kind"] == "content":
+        where = "an archived document" if existing["status"] == "archived" else "a document"
+        hint = " Restore it instead of uploading it again." if existing["status"] == "archived" else ""
+        raise _conflict(
+            "duplicate_content",
+            f"This file is already uploaded as {where}, “{existing['filename']}”.{hint}",
+            existing,
+        )
+    if not replace:
+        raise _conflict(
+            "filename_exists",
+            f"A document named “{existing['filename']}” already exists (version {existing['version']}). "
+            "Replace it to make this file its new version.",
+            existing,
+        )
+    return existing
+
+
+def _retire_replaced(document_id: str, company_id: str, namespace: str) -> None:
+    """After a replacement is recorded: removes the old version's chunks and cached answers. Its row is
+    already marked deleted, so if Pinecone fails here, `scripts/pinecone_audit.py --fix-vectors` finds
+    and removes the chunks later."""
+    try:
+        delete_chunks(document_id, namespace)
+    except Exception:
+        logger.exception("Could not remove the chunks of replaced document %s in namespace %s", document_id, namespace)
+    try:
+        invalidate_document(company_id, document_id)
+    except Exception:
+        logger.exception("Could not clear cached answers of replaced document %s", document_id)
+
+
+def _ingest_upload(filename, contents: bytes, current_user, replace: bool = False):
     """The whole upload pipeline (blocking: database, Docling, embedding, Pinecone)."""
 
     try:
@@ -192,11 +244,18 @@ def _ingest_upload(filename, contents: bytes, current_user):
                 detail="The uploaded file is empty."
             )
 
+        safe_filename = Path(filename).name
+
+        # --------------------------------------------------
+        # 4b. Duplicates
+        # --------------------------------------------------
+
+        content_sha256 = hashlib.sha256(contents).hexdigest()
+        replacing = _check_duplicate(company_id, content_sha256, safe_filename, replace)
+
         # --------------------------------------------------
         # 5. Save temporarily
         # --------------------------------------------------
-
-        safe_filename = Path(filename).name
 
         with tempfile.TemporaryDirectory() as temp_dir:
 
@@ -285,7 +344,9 @@ def _ingest_upload(filename, contents: bytes, current_user):
             doc_id = parse_docs["document_id"]
 
             #check if the Admin Or hr has free space to load their documents into Namespace
-            if can_add_to_namespace(company_id=company_id,vectors_numbers=chunk_count) is False:
+            # A replacement frees its old version's chunks, so only the difference counts.
+            added_chunks = chunk_count - (replacing["total_chunks"] if replacing else 0)
+            if can_add_to_namespace(company_id=company_id,vectors_numbers=added_chunks) is False:
                 raise HTTPException(status_code=413,
                                     detail="Your Reached The maximum Limit of the storage.upgrade for scalable space"
                                     )
@@ -321,16 +382,38 @@ def _ingest_upload(filename, contents: bytes, current_user):
                     company_id=company_id,
                     uploaded_by=uploaded_by,
                     filename=safe_filename,
-                    version=1,
+                    version=replacing["version"] + 1 if replacing else 1,
                     status="ready",
                     pinecone_namespace=company_namespace,
                     total_chunks=chunk_count,
+                    content_sha256=content_sha256,
                 )
 
-                insertion_request = create_documents(
-                    data=doc
-                )
+                if replacing:
+                    insertion_request = replace_document(replacing["document_id"], doc)
+                    if insertion_request is None:
+                        # Deleted while this upload ran; leave nothing behind and let the admin retry.
+                        _discard_vectors(doc_id, company_namespace)
+                        raise HTTPException(
+                            status_code=409,
+                            detail="The document being replaced was removed during the upload. Please upload the file again.",
+                        )
+                else:
+                    insertion_request = create_documents(
+                        data=doc
+                    )
                 record_created = bool(insertion_request) and insertion_request.get("success") is True
+
+            except HTTPException:
+                raise
+
+            except UniqueViolation:
+                # Another upload of the same file or name was recorded first (see migration 007).
+                _discard_vectors(doc_id, company_namespace)
+                raise HTTPException(
+                    status_code=409,
+                    detail="The same document was uploaded at the same time. Refresh to see it.",
+                )
 
             except Exception as e:
                 print(f"Document database error: {e}")
@@ -349,6 +432,9 @@ def _ingest_upload(filename, contents: bytes, current_user):
                     detail="Document vectors were stored, but the document record could not be created."
                 )
 
+        if replacing:
+            _retire_replaced(replacing["document_id"], company_id, company_namespace)
+
         # --------------------------------------------------
         # Success
         # --------------------------------------------------
@@ -358,7 +444,9 @@ def _ingest_upload(filename, contents: bytes, current_user):
             "message": "Document uploaded successfully.",
             "document_id": doc_id,
             "filename": safe_filename,
-            "total_chunks": chunk_count
+            "total_chunks": chunk_count,
+            "version": doc.version,
+            "replaced_document_id": replacing["document_id"] if replacing else None,
         }
 
     except HTTPException:

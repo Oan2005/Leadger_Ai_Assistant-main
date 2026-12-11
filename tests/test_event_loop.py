@@ -84,6 +84,7 @@ class EventLoopTests(unittest.IsolatedAsyncioTestCase):
             "insert_chunks": mock.MagicMock(return_value={"upserted_count": 2}),
             "create_documents": mock.MagicMock(return_value={"success": True}),
             "delete_chunks": mock.MagicMock(),
+            "find_duplicate": mock.MagicMock(return_value=None),
         }
         for name, value in patches.items():
             p = mock.patch.object(uploads, name, value)

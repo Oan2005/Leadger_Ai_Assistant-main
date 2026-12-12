@@ -131,13 +131,32 @@ def check_company_existence(company_id: str):
             )
 
             return cur.fetchone() is not None
+# Run in this order, in one transaction. conversations, documents and users reference companies with
+# NO ACTION (not CASCADE), and conversation_analysis / conversation_documents reference those with NO
+# ACTION too, so a bare DELETE FROM companies fails as soon as a company has asked a question or
+# uploaded a file. hr_requests, invitations and llm_response_cache cascade from companies and users.
+_DELETE_COMPANY_ROWS = (
+    """DELETE FROM conversation_analysis WHERE conversation_id IN
+           (SELECT conversation_id FROM conversations WHERE company_id = %(company_id)s)""",
+    """DELETE FROM conversation_documents
+       WHERE conversation_id IN (SELECT conversation_id FROM conversations WHERE company_id = %(company_id)s)
+          OR document_id IN (SELECT document_id FROM documents WHERE company_id = %(company_id)s)""",
+    "DELETE FROM conversations WHERE company_id = %(company_id)s",
+    "DELETE FROM documents WHERE company_id = %(company_id)s",
+)
+
+
 def delete_company(company_id: str, delete_vectors: bool = True):
-    """Delete the company record and, unless ``delete_vectors`` is False, its Pinecone namespace.
-    Signup rollback passes False when the namespace wasn't created by that signup."""
+    """Delete the company, every row that belongs to it and, unless ``delete_vectors`` is False, its
+    Pinecone namespace. Signup rollback passes False when the namespace wasn't created by that signup.
+
+    Supabase Auth sign-ins are not touched here: the result's ``user_ids`` lists the members whose
+    `users` rows were deleted, and the caller deletes their sign-ins afterwards. Deleting a sign-in
+    first cascades to its `users` row, which documents.uploaded_by (NO ACTION) still references --
+    Supabase then fails with "Database error deleting user"."""
     try:
-        # Get company's Pinecone namespace
-        if check_company_existence(company_id)!=True:
-            return "Company is already deleted"
+        if check_company_existence(company_id) != True:
+            return {"success": False, "message": "Company not found."}
 
         company_namespace = get_namespace_by_company_id(company_id)
 
@@ -174,13 +193,18 @@ def delete_company(company_id: str, delete_vectors: bool = True):
         try:
             with connect_to_database() as con:
                 with con.cursor() as cur:
+                    params = {"company_id": company_id}
+                    for statement in _DELETE_COMPANY_ROWS:
+                        cur.execute(statement, params)
+                    cur.execute("DELETE FROM users WHERE company_id = %(company_id)s RETURNING user_id", params)
+                    user_ids = [str(row[0]) for row in cur.fetchall()]
                     cur.execute(
                         """
                         DELETE FROM companies
-                        WHERE company_id = %s
+                        WHERE company_id = %(company_id)s
                         RETURNING company_id;
                         """,
-                        (company_id,)
+                        params,
                     )
 
                     company = cur.fetchone()
@@ -195,8 +219,8 @@ def delete_company(company_id: str, delete_vectors: bool = True):
 
                     con.commit()
 
-        except Exception as e:
-            print(f"Database company deletion error: {e}")
+        except Exception:
+            logger.exception("Database company deletion error for %s", company_id)
 
             return {
                 "success": False,
@@ -209,7 +233,8 @@ def delete_company(company_id: str, delete_vectors: bool = True):
         return {
             "success": True,
             "message": f"Company '{company[0]}' deleted successfully.",
-            "namespace": "deleted successfully"
+            "namespace": "deleted successfully",
+            "user_ids": user_ids,
         }
 
     except Exception as e:

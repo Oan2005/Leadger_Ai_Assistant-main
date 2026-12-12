@@ -1,3 +1,5 @@
+import logging
+
 from app.auth.user_auth import caller_profile
 from .route_services import HTTPException,APIRouter
 from .route_services import Depends
@@ -5,30 +7,35 @@ from .route_services import delete_company,get_users_by_company_id
 from ..auth.user_auth import require_admin
 from ..database.crud.company_crud import get_namespace_by_company_id, update_company_name, check_company_existence
 from ..database.crud.users_crud import get_user_by_id
+from ..supabase_client_package.supabase_connection import Supabase_admin
+
+logger = logging.getLogger(__name__)
 
 company_route = APIRouter(tags=['company'])
 
 
-#DONE
 @company_route.delete("/delete_company")
 def delete_all_company(current_user = Depends(require_admin)):
-    try:
-        user_information = caller_profile(current_user, get_user_by_id)
-        if (
-            not user_information or  user_information is None
-        ):
-            raise HTTPException(status_code=404, detail="User not found")
-        user_company_id = user_information["company_id"]
-        user_id = user_information["user_id"]
-        user_name = user_information["full_name"]
+    user_information = caller_profile(current_user, get_user_by_id)
+    if not user_information:
+        raise HTTPException(status_code=404, detail="User not found")
+    user_name = user_information["full_name"]
 
+    result = delete_company(user_information["company_id"])
+    if not result.get("success"):
+        status = 404 if result.get("message") == "Company not found." else 500
+        raise HTTPException(status_code=status, detail=result.get("message") or "The workspace could not be deleted.")
 
-        request = delete_company(user_company_id)
-        if not request["success"]:
-            raise HTTPException(status_code=404, detail=request["message"])
-        return {"message":"{} deleted all company records".format(user_name)}
-    except Exception as e:
-        return e
+    # Sign-ins last, once their `users` rows are gone (see delete_company). The workspace is already
+    # deleted, so a failure here is logged, not reported: a leftover sign-in belongs to no workspace
+    # and the app tells that person so.
+    for user_id in result.get("user_ids", []):
+        try:
+            Supabase_admin.auth.admin.delete_user(user_id)
+        except Exception:
+            logger.exception("Workspace deleted, but its member's sign-in %s could not be deleted", user_id)
+
+    return {"message": "{} deleted all company records".format(user_name)}
 
 @company_route.get("/company/users")
 def get_company_users(current_user = Depends(require_admin)):

@@ -20,15 +20,18 @@ RUN npm run build
 # ---------- 2. Python dependencies ----------
 FROM python:3.11-slim AS deps
 RUN apt-get update \
- && apt-get install -y --no-install-recommends gcc libpq-dev \
+ && apt-get install -y --no-install-recommends gcc libc6-dev libpq-dev \
  && rm -rf /var/lib/apt/lists/*
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 COPY requirements.txt .
-# CPU-only PyTorch first (the default wheel bundles CUDA and is several GB larger), then the rest;
-# pip keeps the CPU build because it already satisfies torch==<version>.
+# CPU-only PyTorch: the default Linux wheel pulls in several GB of CUDA libraries a CPU server
+# never uses. One install, so pip sees the pin "torch==<version>+cpu" (it satisfies the plain
+# torch==<version> in requirements.txt) and resolves torchvision against it.
 RUN TORCH_VERSION=$(grep -E '^torch==' requirements.txt | cut -d= -f3) \
- && pip install --prefix=/install --index-url https://download.pytorch.org/whl/cpu "torch==${TORCH_VERSION}" \
- && pip install --prefix=/install -r requirements.txt
+ && pip install --prefix=/install --extra-index-url https://download.pytorch.org/whl/cpu \
+      -r requirements.txt "torch==${TORCH_VERSION}+cpu" \
+ && if ls /install/lib/python3.11/site-packages | grep -qiE '^(nvidia|triton|cuda)'; then \
+      echo "CUDA packages were installed; the image must stay CPU-only" >&2; exit 1; fi
 
 # ---------- 3. Runtime ----------
 FROM python:3.11-slim
@@ -40,16 +43,22 @@ RUN apt-get update \
 
 COPY --from=deps /install /usr/local
 
+# DISABLE_SAFETENSORS_CONVERSION: bge-m3 publishes pytorch_model.bin only, and transformers otherwise
+# downloads a converted model.safetensors (a second 2.2 GB copy) from a Hugging Face PR in a background thread.
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     HF_HOME=/opt/models \
     TOKENIZERS_PARALLELISM=false \
+    DISABLE_SAFETENSORS_CONVERSION=1 \
     PORT=8080
 
 WORKDIR /app
 COPY scripts/prefetch_models.py scripts/prefetch_models.py
 # Baked into the image so containers start without a ~2.5 GB download.
 RUN mkdir -p /opt/models && python scripts/prefetch_models.py && chown -R leadger:leadger /opt/models
+# Models are in the image: never contact Hugging Face at runtime (no startup lookups, no surprise
+# downloads such as a second copy of the embedding weights).
+ENV HF_HUB_OFFLINE=1
 
 COPY app app
 COPY main.py main_services.py serve.py ./

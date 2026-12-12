@@ -1,4 +1,7 @@
+import logging
 import os
+import threading
+import time
 from contextlib import asynccontextmanager
 
 import anyio.to_thread
@@ -15,6 +18,18 @@ from app.routes.analysis_metrics_route import analysis_chat_route
 from app.routes.invitations_route import invitations_route
 from app.routes.hr_requests_route import hr_requests_route
 from app.auth.password_reset import password_router
+from app.RAG.embedding.embedding_model import encoder_model
+
+
+def _warm_up_encoder() -> None:
+    # The first encode() in a process takes ~8 s (measured in the Docker image) vs <1.5 s after;
+    # pay it at startup instead of on the first employee's question after a deploy or restart.
+    started = time.perf_counter()
+    try:
+        encoder_model.encode("warm up")
+        logging.getLogger(__name__).info("Embedding model warmed up in %.1f s", time.perf_counter() - started)
+    except Exception:  # noqa: BLE001 -- best effort: a real question still works, just slower
+        logging.getLogger(__name__).warning("Embedding warm-up failed", exc_info=True)
 
 
 @asynccontextmanager
@@ -25,13 +40,23 @@ async def lifespan(app: FastAPI):
         anyio.to_thread.current_default_thread_limiter().total_tokens = int(os.environ["THREADPOOL_TOKENS"])
     # Opens database connections in the background; the app accepts requests immediately.
     start_pool_warmup()
+    # In the background, so the app accepts requests immediately (like the pool warm-up).
+    threading.Thread(target=_warm_up_encoder, name="encoder-warm-up", daemon=True).start()
     yield
     # Gracefully drain the background analysis thread pool on shutdown
     _analysis_pool.shutdown(wait=True, cancel_futures=False)
     close_pool()
 
 
-app = FastAPI(lifespan=lifespan)
+# Swagger UI / OpenAPI schema: on for local development, off in production (serve.py sets
+# API_DOCS=false) so the full API map isn't published.
+_docs = os.getenv("API_DOCS", "true").lower() != "false"
+app = FastAPI(
+    lifespan=lifespan,
+    docs_url="/docs" if _docs else None,
+    redoc_url="/redoc" if _docs else None,
+    openapi_url="/openapi.json" if _docs else None,
+)
 
 app.include_router(analysis_chat_route)
 # auth endpoints

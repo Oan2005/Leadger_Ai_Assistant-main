@@ -10,6 +10,8 @@ export interface CurrentUser {
   email: string;
   role: Role;
   phone: string | null;
+  /** Registered the company: the only person who can delete the workspace. */
+  is_owner?: boolean;
 }
 
 export interface SignInRequest { email: string; password: string }
@@ -71,6 +73,8 @@ export interface CompanyMember {
   role: Role;
   phone: string | null;
   created_at: string | null;
+  /** Registered the company: can't be removed or lose the admin role. */
+  is_owner?: boolean;
 }
 
 export interface UpdateMemberRequest { full_name?: string; phone?: string; role?: Role }
@@ -174,4 +178,11 @@ export interface RecentActivity {
   /** 0–1, as shown to the employee; null for older turns. */
   confidence: number | null;
 }
+/** One row of GET /analysis/flagged. */
+export interface FlaggedQuestion extends RecentActivity {
+  unresolved: boolean;
+  needs_hr_review: boolean;
+  missing_document: boolean;
+}
+export interface FlaggedData { questions: FlaggedQuestion[]; limit: number | null }
 export interface DashboardData extends CompanyAnalytics { recentActivity: RecentActivity[] }

@@ -23,6 +23,7 @@ export function EditMemberDialog({ member, isSelf, onClose }: { member: CompanyM
   const [errors, setErrors] = useState<Errors<'name' | 'phone'>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const roleLocked = isSelf || !!member?.is_owner;
 
   useEffect(() => {
     if (!member) return;
@@ -43,7 +44,7 @@ export function EditMemberDialog({ member, isSelf, onClose }: { member: CompanyM
     const body: { full_name?: string; phone?: string; role?: KnownRole } = {};
     if (name.trim() !== member.full_name) body.full_name = name.trim();
     if (phone.trim() !== (member.phone ?? '')) body.phone = phone.trim();
-    if (!isSelf && role !== normalizeRole(member.role)) body.role = role;
+    if (!roleLocked && role !== normalizeRole(member.role)) body.role = role;
     if (!Object.keys(body).length) return onClose();
 
     setBusy(true);
@@ -87,9 +88,15 @@ export function EditMemberDialog({ member, isSelf, onClose }: { member: CompanyM
         <Field label={t('Phone')} error={errors.phone} optional>
           {(p) => <PhoneInput {...p} value={phone} onChange={setPhone} />}
         </Field>
-        <Field label={t('Role')} hint={isSelf ? t('You can’t change your own role. Ask another administrator.') : roleDescription(role)}>
+        <Field label={t('Role')} hint={
+            member?.is_owner
+              ? t('The person who registered the company stays an administrator.')
+              : isSelf
+                ? t('You can’t change your own role. Ask another administrator.')
+                : roleDescription(role)
+          }>
           {(p) => (
-            <Select {...p} value={role} onChange={(e) => setRole(e.target.value as KnownRole)} disabled={isSelf}>
+            <Select {...p} value={role} onChange={(e) => setRole(e.target.value as KnownRole)} disabled={roleLocked}>
               {INVITABLE_ROLES.map((r) => (
                 <option key={r} value={r}>
                   {roleLabel(r)}

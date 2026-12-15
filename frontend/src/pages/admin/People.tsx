@@ -198,7 +198,10 @@ export default function People() {
                       <Td className="hidden whitespace-nowrap tabular md:table-cell"><span dir="ltr">{formatPhone(m.phone) || '—'}</span></Td>
                       {showJoined && <Td className="hidden whitespace-nowrap lg:table-cell">{formatDate(m.created_at)}</Td>}
                       <Td>
-                        <Badge tone={ROLE_TONE[role]}>{roleLabel(role)}</Badge>
+                        <span className="inline-flex flex-wrap gap-1.5">
+                          <Badge tone={ROLE_TONE[role]}>{roleLabel(role)}</Badge>
+                          {m.is_owner && <Badge tone="accent">{t('Owner')}</Badge>}
+                        </span>
                       </Td>
                       <Td className="text-end">
                         <Menu>
@@ -212,7 +215,7 @@ export default function People() {
                               {t('Edit details')}
                             </MenuItem>
                             <MenuSeparator />
-                            <MenuItem icon={<Trash2 />} tone="danger" disabled={self} onSelect={() => setRemoving(m)}>
+                            <MenuItem icon={<Trash2 />} tone="danger" disabled={self || m.is_owner} onSelect={() => setRemoving(m)}>
                               {t('Remove from workspace')}
                             </MenuItem>
                           </MenuContent>

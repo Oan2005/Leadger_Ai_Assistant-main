@@ -63,6 +63,14 @@ class Phase1DbTestCase(InvitationTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        # delete_company (signup rollback) clears these too; only their keys matter here.
+        for ddl in (
+            "documents (document_id uuid, company_id uuid)",
+            "conversations (conversation_id uuid, company_id uuid)",
+            "conversation_analysis (conversation_id uuid)",
+            "conversation_documents (conversation_id uuid, document_id uuid)",
+        ):
+            run_sql(f"CREATE TABLE IF NOT EXISTS {ddl}")
         app = FastAPI()
         app.include_router(users_route.users_route)
         app.include_router(Auth_endpoint.auth_router)

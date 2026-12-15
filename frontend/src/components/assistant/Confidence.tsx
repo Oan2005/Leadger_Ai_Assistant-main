@@ -1,5 +1,6 @@
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/cn';
+import { Badge } from '@/components/ui/Badge';
 
 export interface ConfidenceLevel {
   level: 1 | 2 | 3;
@@ -21,7 +22,7 @@ const text = { accent: 'text-accent', warn: 'text-warn', neutral: 'text-ink-3' }
 export function ConfidenceIndicator({ value }: { value: number }) {
   const c = confidenceLevel(value);
   return (
-    <span className="inline-flex items-center gap-2" title={`${c.hint} (${Math.round(value * 100)}% confidence)`}>
+    <span className="inline-flex items-center gap-2" title={t('{hint} ({percent}% confidence)', { hint: c.hint, percent: Math.round(value * 100) })}>
       <span className="flex items-end gap-[3px]" aria-hidden>
         {[1, 2, 3].map((n) => (
           <span key={n} className={cn('w-[3px] rounded-full', n === 1 ? 'h-2' : n === 2 ? 'h-2.5' : 'h-3', n <= c.level ? fill[c.tone] : 'bg-ink/10')} />
@@ -29,6 +30,19 @@ export function ConfidenceIndicator({ value }: { value: number }) {
       </span>
       <span className={cn('text-[12px] font-medium', text[c.tone])}>{c.label}</span>
       <span className="sr-only">. {c.hint}</span>
+    </span>
+  );
+}
+
+/** The same three levels as a coloured label for admins and HR: green, amber, and red where employees see
+ * a neutral grey, because a question the documents don't cover is something for them to act on. */
+export function SupportBadge({ value }: { value: number }) {
+  const c = confidenceLevel(value);
+  return (
+    <span title={t('{hint} ({percent}% confidence)', { hint: c.hint, percent: Math.round(value * 100) })} className="shrink-0">
+      <Badge tone={c.tone === 'neutral' ? 'danger' : c.tone} dot>
+        {c.label}
+      </Badge>
     </span>
   );
 }

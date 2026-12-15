@@ -23,6 +23,7 @@ class DeleteWorkspaceTests(unittest.TestCase):
         app.dependency_overrides[user_auth.get_current_user] = lambda: SimpleNamespace(id=ADMIN)
         self.client = TestClient(app)
         self.events = []
+        self.owner = (ADMIN, "company-1")
         self.delete_company = mock.MagicMock()
         self.auth_admin = mock.MagicMock()
         self.auth_admin.delete_user.side_effect = lambda uid: self.events.append(("auth", uid))
@@ -30,6 +31,7 @@ class DeleteWorkspaceTests(unittest.TestCase):
             mock.patch.object(route, "get_user_by_id", return_value=PROFILE),
             mock.patch.object(user_auth, "get_user_role", return_value="admin"),
             mock.patch.object(route, "delete_company", self.delete_company),
+            mock.patch.object(route, "is_company_owner", side_effect=lambda uid, cid: (uid, cid) == self.owner),
             mock.patch.object(route, "Supabase_admin", SimpleNamespace(auth=SimpleNamespace(admin=self.auth_admin))),
         ]:
             p.start()
@@ -79,6 +81,12 @@ class DeleteWorkspaceTests(unittest.TestCase):
         with mock.patch.object(user_auth, "get_user_role", return_value="hr"):
             self.assertEqual(self.client.delete("/delete_company").status_code, 403)
         self.delete_company.assert_not_called()
+
+    def test_an_admin_who_didnt_register_the_company_cant_delete_it(self):
+        self.owner = ("someone-else", "company-1")
+        self.assertEqual(self.client.delete("/delete_company").status_code, 403)
+        self.delete_company.assert_not_called()
+        self.auth_admin.delete_user.assert_not_called()
 
 
 if __name__ == "__main__":

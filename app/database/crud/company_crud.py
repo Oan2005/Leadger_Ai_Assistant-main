@@ -84,6 +84,29 @@ def create_app(
         raise
 
 
+def get_company_owner_id(company_id: str) -> str | None:
+    """The person who registered the company: create_app inserts them in the same transaction as the
+    company, so they are its earliest user. They can't be removed or lose the admin role (see
+    users_route), which keeps this stable."""
+    with connect_to_database(autocommit=True) as con:
+        with con.cursor() as cur:
+            cur.execute(
+                """
+                SELECT user_id FROM users
+                WHERE company_id = %s AND role = 'admin'
+                ORDER BY created_at ASC NULLS LAST, user_id
+                LIMIT 1;
+                """,
+                (company_id,),
+            )
+            row = cur.fetchone()
+            return str(row[0]) if row else None
+
+
+def is_company_owner(user_id: str, company_id: str) -> bool:
+    return get_company_owner_id(company_id) == str(user_id)
+
+
 def create_company(company_name: str, namespace: str):
     try:
         with connect_to_database() as con:

@@ -5,7 +5,7 @@ from .route_services import get_current_user,Depends
 from .route_services import change_role
 from .route_services import delete_user_by_id
 from ..auth.user_auth import require_admin
-from ..database.crud.company_crud import get_company_by_id
+from ..database.crud.company_crud import get_company_by_id, is_company_owner
 from ..database.crud.invitation_crud import check_invitation_accepted
 from ..database.crud.users_crud import get_user_by_id, admin_update_employee, employee_update, check_user_exists, \
     get_users_by_company_id
@@ -16,11 +16,24 @@ from ..models.pydantic_classes.roles import UserRole
 import logging
 users_route = APIRouter(tags=['users'])
 logger = logging.getLogger(__name__)
+
+_OWNER_PROTECTED = "This person registered the company, so they can't be removed and stay an administrator."
+
+
+def _protect_owner(user_id: str, company_id: str):
+    if is_company_owner(user_id, company_id):
+        raise HTTPException(status_code=403, detail=_OWNER_PROTECTED)
+
 #test endpoint
 @users_route.post('/company/users/me')
 def active_user(current_user=Depends(get_current_user)):
     try:
-        return caller_profile(current_user, get_user_by_id)
+        profile = caller_profile(current_user, get_user_by_id)
+        if profile is None:
+            return None
+        # Only an admin can be the owner, so nobody else pays for the lookup.
+        is_owner = profile["role"] == "admin" and is_company_owner(profile["user_id"], profile["company_id"])
+        return {**profile, "is_owner": is_owner}
 
     except HTTPException:
         raise
@@ -54,6 +67,8 @@ def delete_user(
                 detail="User not found"
             )
 
+        _protect_owner(user_id, requester["company_id"])
+
         return delete_user_by_id(user_id=user_id, company_id=requester["company_id"])
 
 
@@ -80,6 +95,8 @@ def update_role(user_id:str,role:UserRole,current_user = Depends(require_admin))
             raise HTTPException(status_code=404,detail='User not found')
         requested_info = caller_profile(current_user, get_user_by_id)
         requested_company = requested_info["company_id"]
+        if role != "admin":
+            _protect_owner(user_id, requested_company)
         response = change_role(user_id, company_id=requested_company, role=role)
         if response is False:
             raise HTTPException(status_code=403,detail='Failed to Update the User Role')
@@ -162,6 +179,9 @@ def update_employee_by_admin(
         raise HTTPException(status_code=404,detail='Employee not found')
     requested_info = caller_profile(current_user, get_user_by_id)
     company_id = requested_info["company_id"]
+
+    if data.role is not None and data.role != "admin":
+        _protect_owner(employee_id, company_id)
 
     request = admin_update_employee(
         company_id=company_id,

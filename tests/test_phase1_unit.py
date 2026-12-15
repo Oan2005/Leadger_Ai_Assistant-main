@@ -96,6 +96,7 @@ class DeleteUserRouteTests(unittest.TestCase):
         patches = [
             mock.patch.object(users_route, "get_user_by_id", side_effect=USERS.get),
             mock.patch.object(users_route, "delete_user_by_id", self.delete),
+            mock.patch.object(users_route, "is_company_owner", return_value=False),
         ]
         for p in patches:
             p.start()

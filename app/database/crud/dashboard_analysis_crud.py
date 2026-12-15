@@ -2,6 +2,61 @@ from app.database.db_connection import connect_to_database
 from app.database.crud.analysis_crud import get_company_analytics
 
 
+FLAGGED_LIMIT = 200
+
+
+def get_flagged_questions(company_id: str) -> dict:
+    """The questions behind the dashboard's "unresolved" and "flagged for HR review" counts, newest
+    first (same conditions as get_company_analytics)."""
+    with connect_to_database(autocommit=True) as con:
+        with con.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    c.conversation_id,
+                    u.full_name,
+                    u.role,
+                    ca.topic,
+                    c.created_at,
+                    c.question,
+                    c.answer,
+                    c.confidence,
+                    ca.resolved,
+                    ca.needs_hr_review,
+                    ca.missing_document
+                FROM conversation_analysis ca
+                JOIN conversations c ON c.conversation_id = ca.conversation_id
+                LEFT JOIN users u ON u.user_id = c.user_id AND u.company_id = c.company_id
+                WHERE c.company_id = %s
+                  AND (ca.resolved = FALSE OR ca.needs_hr_review = TRUE)
+                ORDER BY c.created_at DESC
+                LIMIT %s;
+                """,
+                (company_id, FLAGGED_LIMIT),
+            )
+            rows = cur.fetchall()
+    return {
+        "limit": FLAGGED_LIMIT,
+        "questions": [
+            {
+                "conversation_id": str(conv_id),
+                "employee": full_name,
+                "role": role,
+                "topic": topic,
+                "created_at": created_at,
+                "question": question,
+                "answer": answer,
+                "confidence": confidence,
+                "unresolved": resolved is False,
+                "needs_hr_review": needs_hr_review is True,
+                "missing_document": missing_document,
+            }
+            for (conv_id, full_name, role, topic, created_at, question, answer, confidence,
+                 resolved, needs_hr_review, missing_document) in rows
+        ],
+    }
+
+
 def get_dashboard_data(company_id: str) -> dict:
     """Return full dashboard data in two database round-trips."""
 

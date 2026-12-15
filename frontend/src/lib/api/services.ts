@@ -1,5 +1,5 @@
 import { api, ApiError, streamEvents, uploadFile } from './client';
-import { toAnalytics, toDashboard, toMembers, toStorage } from './normalize';
+import { toAnalytics, toDashboard, toFlagged, toMembers, toStorage } from './normalize';
 import type {
   ChatResponse,
   HrQueueItem,
@@ -156,4 +156,6 @@ export const hrRequestsApi = {
 export const analyticsApi = {
   company: async () => toAnalytics(await api<unknown>('/analysis')),
   dashboard: async () => toDashboard(await api<unknown>('/analysis_dashboard', { method: 'POST' })),
+  /** Unresolved questions and those flagged for HR review, newest first. */
+  flagged: async () => toFlagged(await api<unknown>('/analysis/flagged')),
 };

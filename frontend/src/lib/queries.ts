@@ -8,6 +8,7 @@ export const qk = {
   namespace: ['namespace'] as const,
   analytics: ['analytics'] as const,
   dashboard: ['dashboard'] as const,
+  flagged: ['flagged'] as const,
   myHrRequests: ['hr-requests', 'mine'] as const,
   hrQueue: ['hr-requests', 'queue'] as const,
 };
@@ -32,3 +33,5 @@ export const useNamespace =(enabled = true) =>
 export const useAnalytics = () => useQuery({ queryKey: qk.analytics, queryFn: analyticsApi.company, staleTime: 60_000, retry: 1 });
 
 export const useDashboard = () => useQuery({ queryKey: qk.dashboard, queryFn: analyticsApi.dashboard, staleTime: 60_000, retry: 1 });
+
+export const useFlagged = () => useQuery({ queryKey: qk.flagged, queryFn: analyticsApi.flagged, staleTime: 30_000, retry: 1 });

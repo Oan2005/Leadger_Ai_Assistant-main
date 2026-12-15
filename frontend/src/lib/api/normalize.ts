@@ -4,6 +4,7 @@ import type {
   CountByLabel,
   DailyCount,
   DashboardData,
+  FlaggedData,
   RecentActivity,
   StorageUsage,
 } from './types';
@@ -73,7 +74,11 @@ export function toMember(row: unknown): CompanyMember | null {
 export function toMembers(body: unknown): CompanyMember[] {
   const rows = (body as { users?: unknown[] } | null)?.users;
   if (!Array.isArray(rows)) return [];
-  return rows.map(toMember).filter((m): m is CompanyMember => m !== null);
+  const ownerId = (body as { owner_id?: unknown }).owner_id;
+  return rows
+    .map(toMember)
+    .filter((m): m is CompanyMember => m !== null)
+    .map((m) => ({ ...m, is_owner: m.user_id === ownerId }));
 }
 
 export function toStorage(body: unknown): StorageUsage {
@@ -126,22 +131,37 @@ export function toAnalytics(body: unknown): CompanyAnalytics {
   };
 }
 
+function toActivity(row: unknown): RecentActivity {
+  const o = (row ?? {}) as Record<string, unknown>;
+  return {
+    conversation_id: String(o.conversation_id ?? ''),
+    employee: String(o.employee ?? ''),
+    role: o.role ? (String(o.role) as RecentActivity['role']) : null,
+    topic: o.topic ? String(o.topic) : null,
+    created_at: String(o.created_at ?? ''),
+    question: String(o.question ?? ''),
+    answer: String(o.answer ?? ''),
+    confidence: numOrNull(o.confidence),
+  };
+}
+
 export function toDashboard(body: unknown): DashboardData {
   const raw = (body as { recent_activities?: unknown[] } | null)?.recent_activities;
-  const recentActivity: RecentActivity[] = Array.isArray(raw)
-    ? raw.map((r) => {
-        const o = r as Record<string, unknown>;
-        return {
-          conversation_id: String(o.conversation_id ?? ''),
-          employee: String(o.employee ?? 'Unknown'),
-          role: o.role ? (String(o.role) as RecentActivity['role']) : null,
-          topic: o.topic ? String(o.topic) : null,
-          created_at: String(o.created_at ?? ''),
-          question: String(o.question ?? ''),
-          answer: String(o.answer ?? ''),
-          confidence: typeof o.confidence === 'number' ? o.confidence : o.confidence == null ? null : Number(o.confidence),
-        };
-      })
-    : [];
-  return { ...toAnalytics(body), recentActivity };
+  return { ...toAnalytics(body), recentActivity: Array.isArray(raw) ? raw.map(toActivity) : [] };
+}
+
+export function toFlagged(body: unknown): FlaggedData {
+  const b = (body ?? {}) as { questions?: unknown[]; limit?: unknown };
+  return {
+    limit: numOrNull(b.limit),
+    questions: (Array.isArray(b.questions) ? b.questions : []).map((row) => {
+      const o = row as Record<string, unknown>;
+      return {
+        ...toActivity(row),
+        unresolved: o.unresolved === true,
+        needs_hr_review: o.needs_hr_review === true,
+        missing_document: o.missing_document === true,
+      };
+    }),
+  };
 }

@@ -125,11 +125,15 @@ export default function CompanySettings() {
             <div className="flex flex-col gap-4 px-5 pb-5 pt-4 sm:flex-row sm:items-center sm:justify-between">
               <p className="flex items-start gap-2 text-[13px] text-ink-2">
                 <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden />
-                {t('This can’t be undone. Everyone in the workspace loses access.')}
+                {user.is_owner
+                  ? t('This can’t be undone. Everyone in the workspace loses access.')
+                  : t('Only the person who registered this company can delete the workspace.')}
               </p>
-              <Button variant="danger" onClick={() => setDeleteOpen(true)} disabled={!ns.data}>
-                {t('Delete workspace')}
-              </Button>
+              {user.is_owner && (
+                <Button variant="danger" onClick={() => setDeleteOpen(true)} disabled={!ns.data}>
+                  {t('Delete workspace')}
+                </Button>
+              )}
             </div>
           </Card>
         </div>

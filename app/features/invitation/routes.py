@@ -21,6 +21,8 @@ SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
 SMTP_USER = os.getenv("SMTP_USER")
 SMTP_PASSWORD = os.getenv("SMTP_PASSWORD")
 SMTP_FROM = os.getenv("SMTP_FROM") or SMTP_USER
+# Where replies go, e.g. support@yourdomain. Unset: replies go to SMTP_FROM.
+SUPPORT_EMAIL = (os.getenv("SUPPORT_EMAIL") or "").strip() or None
 APP_BASE_URL = os.getenv("APP_BASE_URL", "https://numeric-oven-suitcase.ngrok-free.dev").rstrip("/")
 
 # Shown to the admin; deliberately free of hosts, usernames and provider responses.
@@ -98,6 +100,47 @@ def send_invitation_email(
     return deliver_email(msg, recipient_email, "Invitation")
 
 
+# Many networks and hosts block one of the two standard submission ports. When the configured one
+# can't be reached the other is tried, and the one that worked is used first from then on.
+_FALLBACK_PORT = {587: 465, 465: 587}
+_CONNECT_TIMEOUT = 10
+_SEND_TIMEOUT = 15
+_working_port = SMTP_PORT
+
+
+def _open_connection(port: int) -> smtplib.SMTP:
+    """A connected, encrypted SMTP session on ``port``, before signing in."""
+    context = ssl.create_default_context()
+    if port == 465:
+        smtp = smtplib.SMTP_SSL(SMTP_HOST, port, timeout=_CONNECT_TIMEOUT, context=context)
+    else:
+        smtp = smtplib.SMTP(SMTP_HOST, port, timeout=_CONNECT_TIMEOUT)
+        try:
+            smtp.starttls(context=context)
+        except Exception:
+            smtp.close()
+            raise
+    smtp.sock.settimeout(_SEND_TIMEOUT)
+    return smtp
+
+
+def _connect() -> smtplib.SMTP:
+    """Only connecting is retried on the other port, never sending, so nobody gets an email twice."""
+    global _working_port
+    port = _working_port
+    try:
+        return _open_connection(port)
+    except (smtplib.SMTPConnectError, smtplib.SMTPServerDisconnected, OSError) as e:
+        other = _FALLBACK_PORT.get(port)
+        # A bad certificate is not a blocked port; don't work around it.
+        if other is None or isinstance(e, ssl.SSLCertVerificationError):
+            raise
+        logger.warning("%s:%s can't be reached (%s); trying port %s", SMTP_HOST, port, e, other)
+        smtp = _open_connection(other)
+        _working_port = other
+        return smtp
+
+
 def deliver_email(msg: EmailMessage, recipient_email: str, purpose: str) -> str | None:
     """Sends a prepared message over SMTP. Returns None once the server accepts it, otherwise a
     user-safe reason; the details go to the log."""
@@ -105,17 +148,13 @@ def deliver_email(msg: EmailMessage, recipient_email: str, purpose: str) -> str 
         logger.warning("SMTP_USER/SMTP_PASSWORD are not set; %s email to %s not sent", purpose, recipient_email)
         return _EMAIL_NOT_CONFIGURED
 
+    if SUPPORT_EMAIL and "Reply-To" not in msg:
+        msg["Reply-To"] = SUPPORT_EMAIL
+
     try:
-        context = ssl.create_default_context()
-        if SMTP_PORT == 465:
-            with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=15, context=context) as smtp:
-                smtp.login(SMTP_USER, SMTP_PASSWORD)
-                refused = smtp.send_message(msg)
-        else:
-            with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as smtp:
-                smtp.starttls(context=context)
-                smtp.login(SMTP_USER, SMTP_PASSWORD)
-                refused = smtp.send_message(msg)
+        with _connect() as smtp:
+            smtp.login(SMTP_USER, SMTP_PASSWORD)
+            refused = smtp.send_message(msg)
     except smtplib.SMTPAuthenticationError as e:
         reason = _EMAIL_AUTH_FAILED
         detail = f"login rejected ({e.smtp_code})"
@@ -139,7 +178,7 @@ def deliver_email(msg: EmailMessage, recipient_email: str, purpose: str) -> str 
         hint = "Resend only delivers to the account owner until a sending domain is verified"
     logger.error(
         "%s email to %s via %s:%s failed, %s%s", purpose,
-        recipient_email, SMTP_HOST, SMTP_PORT, detail, f". Likely cause: {hint}" if hint else "",
+        recipient_email, SMTP_HOST, _working_port, detail, f". Likely cause: {hint}" if hint else "",
     )
     return reason
 

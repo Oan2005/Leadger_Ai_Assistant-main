@@ -5,7 +5,8 @@ from .route_services import HTTPException,APIRouter
 from .route_services import Depends
 from .route_services import delete_company,get_users_by_company_id
 from ..auth.user_auth import require_admin
-from ..database.crud.company_crud import get_namespace_by_company_id, update_company_name, check_company_existence
+from ..database.crud.company_crud import get_company_owner_id, get_namespace_by_company_id, is_company_owner, \
+    update_company_name, check_company_existence
 from ..database.crud.users_crud import get_user_by_id
 from ..supabase_client_package.supabase_connection import Supabase_admin
 
@@ -19,6 +20,8 @@ def delete_all_company(current_user = Depends(require_admin)):
     user_information = caller_profile(current_user, get_user_by_id)
     if not user_information:
         raise HTTPException(status_code=404, detail="User not found")
+    if not is_company_owner(user_information["user_id"], user_information["company_id"]):
+        raise HTTPException(status_code=403, detail="Only the person who registered this company can delete the workspace.")
     user_name = user_information["full_name"]
 
     result = delete_company(user_information["company_id"])
@@ -48,7 +51,7 @@ def get_company_users(current_user = Depends(require_admin)):
     users = get_users_by_company_id(user_company_id)
     if users is False:
         raise HTTPException(status_code=404, detail="No users exists in the Company")
-    return users
+    return {**users, "owner_id": get_company_owner_id(user_company_id)}
 
 
 #DONE

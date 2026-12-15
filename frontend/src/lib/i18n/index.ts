@@ -72,6 +72,19 @@ export function t(text: string, vars?: Vars): string {
   return vars ? s.replace(/\{(\w+)\}/g, (m, k: string) => (vars[k] == null ? m : String(vars[k]))) : s;
 }
 
+/** The language a piece of text is written in: Arabic when Arabic words outnumber Latin ones. Same rule as
+ * reply_language() in app/RAG/language.py, which picks the language the assistant answers in. */
+export function textLang(text: string): Lang {
+  const words = text.split(/\s+/);
+  const isArabic = (w: string) => /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(w);
+  const arabic = words.filter(isArabic).length;
+  const latin = words.filter((w) => /[A-Za-z]/.test(w) && !isArabic(w)).length;
+  return arabic > latin ? 'ar' : 'en';
+}
+
+/** t() in a given language instead of the interface's. Mark the text with the i18n comment so the check finds it. */
+export const tIn = (lang: Lang, text: string) => (lang === 'ar' ? (ar[text] ?? text) : text);
+
 /** Like t(), with elements in the placeholders: `tNodes('{name} will lose access.', { name: <strong>…</strong> })`,
  * so a bold name lands where the translation puts it. */
 export function tNodes(text: string, vars: Record<string, ReactNode>): ReactNode {

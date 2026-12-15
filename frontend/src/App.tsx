@@ -20,6 +20,7 @@ const Documents = lazy(() => import('@/pages/admin/Documents'));
 const People = lazy(() => import('@/pages/admin/People'));
 const Invitations = lazy(() => import('@/pages/admin/Invitations'));
 const CompanySettings = lazy(() => import('@/pages/admin/CompanySettings'));
+const Flagged = lazy(() => import('@/pages/admin/Flagged'));
 const HrInbox = lazy(() => import('@/pages/admin/HrInbox'));
 
 function PageFallback() {
@@ -66,6 +67,7 @@ const router = createBrowserRouter([
                 children: [
                   { path: '/overview', element: <Overview /> },
                   { path: '/analytics', element: <Analytics /> },
+                  { path: '/flagged', element: <Flagged /> },
                   { path: '/hr-inbox', element: <HrInbox /> },
                 ],
               },

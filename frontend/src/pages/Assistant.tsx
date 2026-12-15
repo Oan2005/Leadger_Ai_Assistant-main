@@ -1,4 +1,4 @@
-import { t, tn, tNodes } from '@/lib/i18n';
+import { t, tn, tNodes, textLang, tIn } from '@/lib/i18n';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowUp, BookOpen, CalendarDays, Check, Copy, HeartPulse, RotateCw, SquarePen, TrendingUp, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/cn';
@@ -160,7 +160,9 @@ function MessageView({
   );
 }
 
-function Thinking({ slow }: { slow: boolean }) {
+/** Shown until the answer starts, in the language of the question (the answer will be in it too). */
+function Thinking({ slow, question }: { slow: boolean; question: string }) {
+  const lang = textLang(question);
   return (
     <div className="flex gap-3 animate-fade-up" role="status" aria-live="polite">
       <AssistantAvatar />
@@ -171,7 +173,9 @@ function Thinking({ slow }: { slow: boolean }) {
               <span key={i} className="h-1.5 w-1.5 animate-dot rounded-full bg-primary" style={{ animationDelay: `${i * 0.16}s` }} />
             ))}
           </span>
-          <span className="text-[13.5px] text-ink-2">{slow ? 'Still working — detailed questions can take a little longer…' : 'Checking company policies…'}</span>
+          <span className="text-[13.5px] text-ink-2" lang={lang} dir="auto">
+            {tIn(lang, slow ? /* i18n */ 'Still working — detailed questions can take a little longer…' : /* i18n */ 'Checking company policies…')}
+          </span>
         </div>
       </div>
     </div>
@@ -380,7 +384,7 @@ export default function Assistant() {
                   />
                 );
               })}
-              {pending && (streaming === null ? <Thinking slow={slow} /> : <StreamingView text={streaming} />)}
+              {pending && (streaming === null ? <Thinking slow={slow} question={[...convo.messages].reverse().find((x) => x.role === 'user')?.content ?? ''} /> : <StreamingView text={streaming} />)}
             </div>
           )}
         </div>

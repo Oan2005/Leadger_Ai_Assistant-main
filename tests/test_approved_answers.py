@@ -235,6 +235,7 @@ class RetrieveTests(unittest.TestCase):
         for target, name, value in (
             (chat, "caller_profile", mock.MagicMock(return_value={"company_id": "company-1", "user_id": "user-1"})),
             (chat, "_caller_namespace", mock.MagicMock(return_value="acme")),
+            (chat.document_access, "for_person", mock.MagicMock(return_value=None)),
             (chat, "encoder_model", SimpleNamespace(encode=lambda text: np.array([1.0, 0.0, 0.0]))),
         ):
             p = mock.patch.object(target, name, value)

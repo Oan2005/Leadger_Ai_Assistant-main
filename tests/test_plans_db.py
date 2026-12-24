@@ -35,7 +35,8 @@ from app.plans import PLANS  # noqa: E402
 
 # The tables migration 008 touches, as they are before it (only the columns these tests need).
 BASE_SCHEMA = """
-DROP TABLE IF EXISTS public.company_daily_usage, public.documents, public.invitations, public.users,
+DROP TABLE IF EXISTS public.document_departments, public.user_departments, public.departments,
+                     public.company_daily_usage, public.documents, public.invitations, public.users,
                      public.companies CASCADE;
 DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon; END IF;
@@ -280,8 +281,9 @@ class StorageLimitTests(PlanDbTestCase):
 class DocumentListTests(PlanDbTestCase):
     def setUp(self):
         super().setUp()
-        # The list includes review dates (migration 010).
-        run_sql((ROOT / "app" / "database" / "migrations" / "010_scheduled_emails.sql").read_text(encoding="utf-8"))
+        # The list includes review dates (migration 010) and who can see each document (012).
+        for name in ("010_scheduled_emails.sql", "012_department_documents.sql"):
+            run_sql((ROOT / "app" / "database" / "migrations" / name).read_text(encoding="utf-8"))
 
     def test_live_documents_newest_first_with_their_uploader(self):
         acme, globex = company("Acme"), company("Globex")
@@ -306,6 +308,8 @@ class DocumentListTests(PlanDbTestCase):
         # New documents get a review date a year out; none has been reviewed yet.
         self.assertEqual(docs[0]["review_by"], (datetime.now(timezone.utc).date() + relativedelta_years(1)).isoformat())
         self.assertEqual((docs[0]["reviewed_at"], docs[0]["reviewed_by"]), (None, None))
+        # Visible to everyone unless an admin restricts it.
+        self.assertEqual((docs[0]["restricted"], docs[0]["department_ids"]), (False, []))
 
 
 if __name__ == "__main__":

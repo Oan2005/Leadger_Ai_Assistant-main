@@ -26,7 +26,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from fastapi import HTTPException
 
 from app.database.crud import plan_crud
-from app.plans import Plan, get_plan
+from app.plans import PLANS, Plan, get_plan
 
 logger = logging.getLogger(__name__)
 
@@ -159,7 +159,16 @@ _FEATURE_NAMES = {
     "weekly_report": "Weekly HR report emails",
     "review_reminders": "Document review reminders",
     "approved_answers": "Approved answers",
+    "department_documents": "Department documents",
 }
+
+
+def _plans_with(feature: str) -> str:
+    """"the Pro and Max plans" or "the Max plan": the plans that include ``feature``."""
+    names = [plan.name for plan in PLANS.values() if plan.has(feature)]
+    if len(names) == 1:
+        return f"the {names[0]} plan"
+    return "the " + ", ".join(names[:-1]) + f" and {names[-1]} plans"
 
 
 def ensure_feature(company_id: str, feature: str) -> None:
@@ -179,7 +188,7 @@ def ensure_feature(company_id: str, feature: str) -> None:
             "code": "plan_feature",
             "feature": feature,
             "plan": plan.key,
-            "message": f"{_FEATURE_NAMES.get(feature, feature)} are part of the Pro and Max plans.",
+            "message": f"{_FEATURE_NAMES.get(feature, feature)} are part of {_plans_with(feature)}.",
         },
     )
 

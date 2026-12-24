@@ -149,6 +149,7 @@ def invite_user(
             company_name=company_name,
             company_id=company_id,
             admin_id=requested_information["user_id"],
+            department_ids=data.department_ids,
         )
 
         return {"success": True, "data": {"email": email, "role": data.role}, **invite}

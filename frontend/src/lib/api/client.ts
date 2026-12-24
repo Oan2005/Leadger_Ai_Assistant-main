@@ -45,7 +45,7 @@ function tooManyRequests(retryAfter: string | null): string {
 function planLimitMessage(body: unknown): string | null {
   const detail = (body as { detail?: unknown } | null)?.detail;
   if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return null;
-  const { code, limit, resets_at } = detail as { code?: unknown; limit?: unknown; resets_at?: unknown };
+  const { code, limit, resets_at, feature } = detail as { code?: unknown; limit?: unknown; resets_at?: unknown; feature?: unknown };
   const n = typeof limit === 'number' ? formatNumber(limit) : null;
   switch (code) {
     case 'daily_question_limit': {
@@ -62,7 +62,9 @@ function planLimitMessage(body: unknown): string | null {
     case 'storage_limit':
       return t('This upload would go over your plan’s storage limit. Delete documents you no longer need to make room.');
     case 'plan_feature':
-      return t('This is part of the Pro and Max plans. Ask your administrator about upgrading.');
+      return feature === 'department_documents'
+        ? t('This is part of the Max plan. Ask your administrator about upgrading.')
+        : t('This is part of the Pro and Max plans. Ask your administrator about upgrading.');
     default:
       return null;
   }

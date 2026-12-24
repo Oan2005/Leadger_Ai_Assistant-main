@@ -1,4 +1,6 @@
 from .model_service import BaseModel,EmailStr,field_validator
+from uuid import UUID
+
 from .roles import UserRole
 
 class UpdateEmployeeByAdminRequest(BaseModel):
@@ -15,6 +17,8 @@ class SendInvitationToEmployee(BaseModel):
     email: EmailStr
     role: UserRole
     phone: str
+    # Departments the person joins when they accept (Max plan).
+    department_ids: list[UUID] = []
 
 class UpdateEmployeeByEmployeeRequest(BaseModel):
     full_name: str | None = None

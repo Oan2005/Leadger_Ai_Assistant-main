@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { peopleApi } from '@/lib/api/services';
 import { errorMessage } from '@/lib/api/client';
-import type { CompanyMember, KnownRole } from '@/lib/api/types';
+import type { CompanyMember, Department, KnownRole } from '@/lib/api/types';
 import { INVITABLE_ROLES, normalizeRole, roleDescription, roleLabel } from '@/lib/roles';
 import { qk } from '@/lib/queries';
 import { hasErrors, required, type Errors } from '@/lib/validation';
@@ -13,23 +13,43 @@ import { Button } from '@/components/ui/Button';
 import { Field, Input, Select } from '@/components/ui/Field';
 import { Alert } from '@/components/ui/Feedback';
 import { useToast } from '@/components/ui/Toast';
+import { DepartmentPicker } from '@/components/departments/DepartmentPicker';
 
-export function EditMemberDialog({ member, isSelf, onClose }: { member: CompanyMember | null; isSelf: boolean; onClose: () => void }) {
+const sameIds = (a: readonly string[], b: readonly string[]) => [...a].sort().join() === [...b].sort().join();
+
+export function EditMemberDialog({
+  member,
+  isSelf,
+  departments,
+  departmentsAllowed,
+  onClose,
+}: {
+  member: CompanyMember | null;
+  isSelf: boolean;
+  /** The company's departments; the picker shows when there are any and the member's are known. */
+  departments: readonly Department[];
+  /** The plan includes department documents (Max): otherwise the departments are shown but locked. */
+  departmentsAllowed: boolean;
+  onClose: () => void;
+}) {
   const toast = useToast();
   const qc = useQueryClient();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [role, setRole] = useState<KnownRole>('employee');
+  const [departmentIds, setDepartmentIds] = useState<string[]>([]);
   const [errors, setErrors] = useState<Errors<'name' | 'phone'>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const roleLocked = isSelf || !!member?.is_owner;
+  const showDepartments = departments.length > 0 && member?.department_ids != null;
 
   useEffect(() => {
     if (!member) return;
     setName(member.full_name);
     setPhone(member.phone ?? '');
     setRole(normalizeRole(member.role));
+    setDepartmentIds(member.department_ids ?? []);
     setErrors({});
     setServerError(null);
   }, [member]);
@@ -45,12 +65,17 @@ export function EditMemberDialog({ member, isSelf, onClose }: { member: CompanyM
     if (name.trim() !== member.full_name) body.full_name = name.trim();
     if (phone.trim() !== (member.phone ?? '')) body.phone = phone.trim();
     if (!roleLocked && role !== normalizeRole(member.role)) body.role = role;
-    if (!Object.keys(body).length) return onClose();
+    const departmentsChanged = showDepartments && departmentsAllowed && !sameIds(departmentIds, member.department_ids ?? []);
+    if (!Object.keys(body).length && !departmentsChanged) return onClose();
 
     setBusy(true);
     setServerError(null);
     try {
-      await peopleApi.update(member.user_id, body);
+      if (Object.keys(body).length) await peopleApi.update(member.user_id, body);
+      if (departmentsChanged) {
+        await peopleApi.setDepartments(member.user_id, departmentIds);
+        void qc.invalidateQueries({ queryKey: qk.departments });
+      }
       await qc.invalidateQueries({ queryKey: qk.people });
       if (isSelf) await qc.invalidateQueries({ queryKey: ['me'] });
       toast.success('Changes saved', t('{name}’s details were updated.', { name: name.trim() }));
@@ -105,6 +130,22 @@ export function EditMemberDialog({ member, isSelf, onClose }: { member: CompanyM
             </Select>
           )}
         </Field>
+        {showDepartments && (
+          <DepartmentPicker
+            label={t('Departments')}
+            departments={departments}
+            value={departmentIds}
+            onChange={setDepartmentIds}
+            disabled={!departmentsAllowed}
+            hint={
+              !departmentsAllowed
+                ? t('Changing departments is part of the Max plan.')
+                : role === 'employee'
+                  ? t('They get answers from documents for everyone, and from those restricted to their departments.')
+                  : t('Admins and HR get answers from every document, whatever their departments.')
+            }
+          />
+        )}
       </form>
     </Dialog>
   );

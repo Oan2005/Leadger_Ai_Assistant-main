@@ -23,7 +23,7 @@ def _status_sql(table: str = "invitations") -> str:
     """
 
 
-def create_invitation(email, company_id, role, token_hash, admin_id,phone):
+def create_invitation(email, company_id, role, token_hash, admin_id,phone, department_ids=None):
     try:
         with connect_to_database() as conn:
             with conn.cursor() as cur:
@@ -44,9 +44,10 @@ def create_invitation(email, company_id, role, token_hash, admin_id,phone):
                         token_hash,
                         created_by,
                         expires_at,
-                        phone
+                        phone,
+                        department_ids
                     )
-                    VALUES (%s, %s, %s, %s, %s, NOW() + INTERVAL '24 hours',%s)
+                    VALUES (%s, %s, %s, %s, %s, NOW() + INTERVAL '24 hours',%s, %s::uuid[])
                     RETURNING id;
                 """, (
                     email,
@@ -54,7 +55,8 @@ def create_invitation(email, company_id, role, token_hash, admin_id,phone):
                     role,
                     token_hash,
                     admin_id,
-                    phone
+                    phone,
+                    list(department_ids or []),
                 ))
 
                 invitation_id = cur.fetchone()[0]
@@ -194,7 +196,11 @@ def _select_company_invitations(cur, company_id: str, invitation_id: str | None 
             invitations.accepted_at,
             invitations.revoked_at,
             inviter.full_name AS invited_by,
-            revoker.full_name AS revoked_by
+            revoker.full_name AS revoked_by,
+            COALESCE((SELECT array_agg(d.department_id::text ORDER BY lower(d.name))
+                      FROM departments d
+                      WHERE d.company_id = invitations.company_id
+                        AND d.department_id = ANY(invitations.department_ids)), '{{}}') AS department_ids
         FROM invitations
         LEFT JOIN users AS inviter
                ON inviter.user_id = invitations.created_by AND inviter.company_id = invitations.company_id

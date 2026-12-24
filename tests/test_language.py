@@ -96,6 +96,7 @@ class CacheScopeTests(unittest.TestCase):
     def scope_for(self, question):
         with mock.patch.object(chat, "caller_profile", return_value={"company_id": "c1", "user_id": "u1"}), \
              mock.patch.object(chat, "_caller_namespace", return_value="acme"), \
+             mock.patch.object(chat.document_access, "for_person", return_value=None), \
              mock.patch.object(chat, "encoder_model", SimpleNamespace(encode=lambda text: [0.1, 0.2])), \
              mock.patch.object(chat.retrieval, "pinecone_query", return_value=[]), \
              mock.patch.object(chat.response_cache, "prepare") as prepare:

@@ -5,6 +5,7 @@ from app.features.invitation.routes import create_invite_from_admin, validate_in
 from app.auth.user_auth import require_admin
 from app.auth.sign_in_workflow import sign_in
 from app.database.crud.company_crud import create_app, get_company_by_id, delete_company
+from app.database.crud import departments_crud
 from app.database.crud.users_crud import get_user_by_id, create_invited_user, users
 from app.models.pydantic_classes.users_pydantic import RefreshTokenRequest
 from app.supabase_client_package.supabase_connection import Supabase_client, Supabase_admin, session_auth_client
@@ -114,6 +115,13 @@ def sign_up_invited(data: InvitedSignupRequest):
                 status_code=400,
                 detail="This invitation is no longer valid. Ask your workspace administrator for a new one."
             )
+
+        # The departments the invitation named (department documents). If this fails the person
+        # just starts with fewer documents, and an admin can add them on the People page.
+        try:
+            departments_crud.join_invitation_departments(hashed_token, user_id)
+        except Exception:
+            logger.exception("Could not add invited user %s to the invitation's departments", user_id)
 
         return {
             "full_name": data.full_name,
@@ -397,7 +405,8 @@ def create_invitation(
         invite = create_invite_from_admin(
             email,role,phone,company_name=company_name,
             company_id=requested_info["company_id"],
-            admin_id=requested_info["user_id"]
+            admin_id=requested_info["user_id"],
+            department_ids=data.department_ids,
         )
 
         return {

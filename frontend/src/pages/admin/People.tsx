@@ -3,9 +3,9 @@ import { formatPhone } from '@/components/ui/PhoneInput';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { MoreHorizontal, Pencil, Search, Trash2, UserPlus, Users } from 'lucide-react';
+import { Building2, MoreHorizontal, Pencil, Search, Trash2, UserPlus, Users } from 'lucide-react';
 import { useCurrentUser } from '@/lib/auth/AuthProvider';
-import { usePeople, qk } from '@/lib/queries';
+import { usePeople, qk, useDepartments, useHasFeature } from '@/lib/queries';
 import { peopleApi } from '@/lib/api/services';
 import { errorMessage } from '@/lib/api/client';
 import type { CompanyMember, KnownRole } from '@/lib/api/types';
@@ -25,9 +25,32 @@ import { Pagination, Table, Td, Th, THead, Tr } from '@/components/ui/Table';
 import { useToast } from '@/components/ui/Toast';
 import { InviteDialog } from '@/components/people/InviteDialog';
 import { EditMemberDialog } from '@/components/people/EditMemberDialog';
+import { ManageDepartmentsDialog } from '@/components/departments/ManageDepartmentsDialog';
+import { departmentNames } from '@/components/departments/DepartmentPicker';
 
 const PAGE_SIZE = 10;
 const ROLE_TONE: Record<KnownRole, Tone> = { admin: 'primary', hr: 'violet', employee: 'neutral' };
+const SHOWN_DEPARTMENTS = 2;
+
+/** The first departments by name, then how many more. */
+function DepartmentBadges({ names }: { names: string[] }) {
+  if (!names.length) return <span className="text-ink-3">—</span>;
+  const rest = names.length - SHOWN_DEPARTMENTS;
+  return (
+    <span className="inline-flex max-w-[220px] flex-wrap gap-1" title={names.join(', ')}>
+      {names.slice(0, SHOWN_DEPARTMENTS).map((name) => (
+        <Badge key={name} className="max-w-[140px]">
+          <bdi className="truncate">{name}</bdi>
+        </Badge>
+      ))}
+      {rest > 0 && (
+        <Badge>
+          <span dir="ltr">{t('+{n}', { n: rest })}</span>
+        </Badge>
+      )}
+    </span>
+  );
+}
 
 export default function People() {
   const { user } = useCurrentUser();
@@ -41,6 +64,10 @@ export default function People() {
   const [query, setQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | KnownRole>('all');
   const [page, setPage] = useState(0);
+  const [departmentsOpen, setDepartmentsOpen] = useState(false);
+  const departments = useDepartments();
+  const departmentList = departments.data ?? [];
+  const departmentsAllowed = useHasFeature('department_documents') === true;
 
   const members = people.data ?? [];
   const counts = useMemo(() => {
@@ -86,6 +113,9 @@ export default function People() {
         actions={
           <>
             <ExportButton kind="people" />
+            <Button variant="secondary" icon={<Building2 className="h-4 w-4" />} onClick={() => setDepartmentsOpen(true)}>
+              {t('Departments')}
+            </Button>
             <Button icon={<UserPlus className="h-4 w-4" />} onClick={() => setInviteOpen(true)}>
               {t('Invite people')}
             </Button>
@@ -176,6 +206,7 @@ export default function People() {
                   <Th>{t('Name')}</Th>
                   <Th className="hidden md:table-cell">{t('Phone')}</Th>
                   {showJoined && <Th className="hidden lg:table-cell">{t('Joined')}</Th>}
+                  {departmentList.length > 0 && <Th className="hidden lg:table-cell">{t('Departments')}</Th>}
                   <Th>{t('Role')}</Th>
                   <Th className="w-12">
                     <span className="sr-only">{t('Actions')}</span>
@@ -201,6 +232,11 @@ export default function People() {
                       </Td>
                       <Td className="hidden whitespace-nowrap tabular md:table-cell"><span dir="ltr">{formatPhone(m.phone) || '—'}</span></Td>
                       {showJoined && <Td className="hidden whitespace-nowrap lg:table-cell">{formatDate(m.created_at)}</Td>}
+                      {departmentList.length > 0 && (
+                        <Td className="hidden lg:table-cell">
+                          <DepartmentBadges names={departmentNames(m.department_ids, departmentList)} />
+                        </Td>
+                      )}
                       <Td>
                         <span className="inline-flex flex-wrap gap-1.5">
                           <Badge tone={ROLE_TONE[role]}>{roleLabel(role)}</Badge>
@@ -246,7 +282,14 @@ export default function People() {
       </p>
 
       <InviteDialog open={inviteOpen} onOpenChange={setInviteOpen} />
-      <EditMemberDialog member={editing} isSelf={editing?.user_id === user.user_id} onClose={() => setEditing(null)} />
+      <EditMemberDialog
+        member={editing}
+        isSelf={editing?.user_id === user.user_id}
+        departments={departmentList}
+        departmentsAllowed={departmentsAllowed}
+        onClose={() => setEditing(null)}
+      />
+      <ManageDepartmentsDialog open={departmentsOpen} onOpenChange={setDepartmentsOpen} />
       <ConfirmDialog
         open={!!removing}
         onOpenChange={(o) => !o && setRemoving(null)}

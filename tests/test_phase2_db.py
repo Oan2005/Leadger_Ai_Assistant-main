@@ -219,8 +219,8 @@ class RequestContextTests(AuthDbTestCase):
         user = user_auth.get_current_user(SimpleNamespace(credentials=access_token(self.admin_b, self.session_for(self.admin_b))))
         seen = {}
 
-        def fake_query(employee_question, top_k, employee_namespace, query_vector):
-            seen["namespace"] = employee_namespace
+        def fake_query(employee_question, top_k, employee_namespace, query_vector, access):
+            seen["namespace"], seen["access"] = employee_namespace, access
             return []
 
         with mock.patch.object(chat.retrieval, "pinecone_query", fake_query), \
@@ -228,6 +228,7 @@ class RequestContextTests(AuthDbTestCase):
             company_id, user_id, docs, _, _, _ = chat._retrieve("How many leave days?", user)
         self.assertEqual(count.borrows, 0)  # was 2: get_user_by_id + get_namespace_by_company_id
         self.assertEqual((str(company_id), user_id, seen["namespace"]), (self.company_b, self.admin_b, "globex"))
+        self.assertIsNone(seen["access"])  # admins search every document (department documents)
 
 
 if __name__ == "__main__":

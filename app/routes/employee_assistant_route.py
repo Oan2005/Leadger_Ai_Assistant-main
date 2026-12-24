@@ -18,6 +18,7 @@ from .route_services import get_current_user
 from .route_services import APIRouter, Depends
 from ..RAG import approved_answers
 from ..RAG import confidence as answer_confidence
+from ..RAG import document_access
 from ..RAG.citations import cited_sources
 from ..RAG.follow_up import standalone_question
 from ..RAG import response_cache
@@ -65,6 +66,9 @@ _TOP_K = 5
 # Question embeddings (O5). Bounded: beyond ~4 concurrent encodes the model gains no throughput
 # (measured 20.6/s with 4 threads, 23.6/s with 8) and each call only gets slower.
 _EMBEDDING_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="embed")
+# Reads which documents an employee may see while the question is rewritten and embedded.
+_ACCESS_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="access")
+_ACCESS_UNAVAILABLE = "The assistant can’t check which documents you can see right now. Please try again in a moment."
 _PREFETCH_EMBEDDING = os.getenv("CHAT_PREFETCH_EMBEDDING", "true").strip().lower() != "false"
 _optional_bearer = HTTPBearer(auto_error=False)
 
@@ -148,6 +152,13 @@ def _retrieve(question: str, current_user, question_vector: Future | None = None
         raise HTTPException(status_code=404, detail="Company not found")
 
     namespace = str(namespace).lower()
+    # Employees only search the documents they may see (department documents); admins and HR see all.
+    role = requested_info.get("role")
+    access_future = None
+    if not document_access.sees_everything(role):
+        access_future = _ACCESS_EXECUTOR.submit(
+            document_access.for_person, company_id, requested_info["user_id"], role,
+        )
     # Greetings and thanks get a canned reply whatever came before, so they skip the rewrite and
     # approved answers.
     small_talk = small_talk_reply(question) is not None
@@ -167,14 +178,27 @@ def _retrieve(question: str, current_user, question_vector: Future | None = None
         # In the language the employee wrote in, like the reply.
         approved = approved_answers.find(company_id, search_question, vector, reply_language(question))
         if approved:
+            if access_future is not None:
+                access_future.cancel()
             return company_id, requested_info["user_id"], [], None, search_question, approved
+    access = None
+    if access_future is not None:
+        try:
+            access = access_future.result()
+        except document_access.AccessUnavailable:
+            # Never fall back to searching everything.
+            logger.exception("Document access unavailable for a member of company %s", company_id)
+            raise HTTPException(status_code=503, detail=_ACCESS_UNAVAILABLE)
     docs = retrieval.pinecone_query(
         employee_question=search_question,
         top_k=_TOP_K,
         employee_namespace=namespace,
         query_vector=vector,
+        access=access,
     )
-    # Every role in a company searches the same namespace, so the namespace is the access scope.
+    # Every role in a company searches the same namespace. Department restrictions need no extra
+    # scope: an entry is only reused for the exact chunks it was built from (context_fp), and an
+    # employee's search only returns chunks they may see (app/RAG/document_access.py).
     cache_request = response_cache.prepare(
         company_id=company_id,
         # Separate cache entries per reply language: bge-m3 rates a question and its translation as

@@ -6,6 +6,7 @@ Handles similarity search against the Pinecone index for a user
 question.
 """
 
+from app.RAG import document_access
 from app.RAG.embedding.embedding_model import encoder_model
 from app.RAG.vector_database.pinecone_client import index
 
@@ -31,6 +32,7 @@ def pinecone_query(
     top_k: int = 5,
     employee_namespace: str | None = None,
     query_vector=None,
+    access: "document_access.DocumentAccess | None" = None,
 ) -> list[dict]:
     """
     Embed a user question and retrieve the top-k most similar chunks.
@@ -44,22 +46,30 @@ def pinecone_query(
         top_k: Number of top matches to retrieve (default 5).
         employee_namespace: Pinecone namespace to search within.
         query_vector: The question's embedding, when the caller already computed it.
+        access: For an employee, the documents they may see (app/RAG/document_access.py); only
+            those are searched, and anything else Pinecone returns is dropped. None searches every
+            document (admins and HR).
 
     Returns:
         list[dict]: Ranked matches with ``text``, ``retrieval_score``,
         ``document_id``, ``chunk_index``, ``source`` and ``headings``.  Empty when nothing useful
         was found.
     """
+    if access is not None and not access.visible:
+        return []  # nothing this person may see (Pinecone refuses an empty $in)
+    # Exclude archived chunks in Pinecone, so they no longer take top_k slots that the check
+    # below then empties. "$ne" also matches chunks without a status, which the check below
+    # treats as ready too (verified on the live index).
+    search_filter = _NOT_ARCHIVED
+    if access is not None:
+        search_filter = {"$and": [_NOT_ARCHIVED, document_access.pinecone_filter(access)]}
     query_embedded = query_vector if query_vector is not None else encoder_model.encode(employee_question)
     response = index.query(
         vector=query_embedded.tolist(),
         top_k=top_k,
         include_metadata=True,
         namespace=employee_namespace,
-        # Exclude archived chunks in Pinecone, so they no longer take top_k slots that the check
-        # below then empties. "$ne" also matches chunks without a status, which the check below
-        # treats as ready too (verified on the live index).
-        filter=_NOT_ARCHIVED,
+        filter=search_filter,
     )
 
     if not response.matches:
@@ -72,6 +82,9 @@ def pinecone_query(
         if status == "archived":
             continue
         if match.score < _MIN_SCORE:
+            continue
+        # Checked again here, so a filter mistake can never show a document to the wrong person.
+        if access is not None and not access.allows((match.metadata or {}).get("document_id")):
             continue
         docs.append({
             "text": match.metadata["text"],

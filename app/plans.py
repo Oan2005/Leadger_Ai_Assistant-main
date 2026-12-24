@@ -23,9 +23,14 @@ EXPORTS = "exports"          # CSV exports and the printable PDF report (app/rou
 WEEKLY_REPORT = "weekly_report"        # weekly HR report email (app/notifications/)
 REVIEW_REMINDERS = "review_reminders"  # document review dates and reminder emails (app/notifications/)
 APPROVED_ANSWERS = "approved_answers"  # HR's answers the assistant reuses (app/RAG/approved_answers.py)
-FEATURES = (POLICY_GAPS, EXPORTS, WEEKLY_REPORT, REVIEW_REMINDERS, APPROVED_ANSWERS)
+# Departments, and documents only some of them can see (app/routes/departments_route.py). The
+# restrictions are enforced on every plan, so a downgrade never opens a document to everyone; only
+# setting them up needs this feature.
+DEPARTMENT_DOCUMENTS = "department_documents"
+FEATURES = (POLICY_GAPS, EXPORTS, WEEKLY_REPORT, REVIEW_REMINDERS, APPROVED_ANSWERS, DEPARTMENT_DOCUMENTS)
 
 _PRO_FEATURES = frozenset({POLICY_GAPS, EXPORTS, WEEKLY_REPORT, REVIEW_REMINDERS, APPROVED_ANSWERS})
+_MAX_FEATURES = _PRO_FEATURES | {DEPARTMENT_DOCUMENTS}
 
 
 @dataclass(frozen=True)
@@ -44,7 +49,7 @@ class Plan:
 PLANS: dict[str, Plan] = {
     "free": Plan("free", "Free", questions_per_day=30, chunks=1_000, members=10),
     "pro": Plan("pro", "Pro", questions_per_day=500, chunks=10_000, members=100, features=_PRO_FEATURES),
-    "max": Plan("max", "Max", questions_per_day=3_000, chunks=50_000, members=None, features=_PRO_FEATURES),
+    "max": Plan("max", "Max", questions_per_day=3_000, chunks=50_000, members=None, features=_MAX_FEATURES),
 }
 
 # New companies start here (the column default in migration 008 must match).

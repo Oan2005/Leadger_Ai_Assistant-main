@@ -978,4 +978,87 @@ export const ar: Record<string, string> = {
   'Type a question to try.': 'اكتب سؤالًا لتجربته.',
   'Question not found.': 'السؤال غير موجود.',
   'Request not found.': 'الطلب غير موجود.',
+
+  // Department documents (Phase 4)
+  'Departments': 'الأقسام',
+  'Department documents': 'مستندات الأقسام',
+  'Department name': 'اسم القسم',
+  'New department name': 'اسم القسم الجديد',
+  'e.g. Managers': 'مثال: المديرون',
+  'Add': 'إضافة',
+  'Save': 'حفظ',
+  'No departments yet': 'لا توجد أقسام بعد',
+  'No departments yet.': 'لا توجد أقسام بعد.',
+  'No departments yet. Add them from the People page.': 'لا توجد أقسام بعد. أضفها من صفحة الأشخاص.',
+  'Add one, such as Managers or Sales. Until you restrict a document, everyone gets answers from it.':
+    'أضف قسمًا، مثل المديرين أو المبيعات. إلى أن تقيّد مستندًا، يحصل الجميع على إجابات منه.',
+  'Put people in departments, then choose which departments get answers from a document. Admins and HR always see every document.':
+    'ضع الأشخاص في أقسام، ثم اختر الأقسام التي تحصل على إجابات من كل مستند. يرى المسؤولون والموارد البشرية جميع المستندات دائمًا.',
+  'Department documents are part of the Max plan': 'مستندات الأقسام متاحة في خطة Max',
+  'Keep manager-only or team-only policies out of everyone else’s answers.':
+    'أبقِ السياسات الخاصة بالمديرين أو بفريق معيّن خارج إجابات الآخرين.',
+  'Your plan no longer includes department documents': 'لم تعد خطتك تشمل مستندات الأقسام',
+  'Documents restricted before still are. You can make them visible to everyone again, but changing departments needs the Max plan.':
+    'المستندات التي قُيّدت من قبل لا تزال مقيّدة. يمكنك إتاحتها للجميع مجددًا، لكن تغيير الأقسام يتطلب خطة Max.',
+  'Rename {name}': 'إعادة تسمية {name}',
+  'Delete {name}': 'حذف {name}',
+  'Delete {name}?': 'حذف {name}؟',
+  'Its members lose access to documents only this department could see. Those documents stay restricted: if no other department can see them, only admins and HR will.':
+    'سيفقد أعضاؤه الوصول إلى المستندات التي لا يراها سوى هذا القسم. تبقى هذه المستندات مقيّدة: إن لم يكن لها قسم آخر، فلن يراها إلا المسؤولون والموارد البشرية.',
+  'Delete department': 'حذف القسم',
+  'Department deleted': 'حُذف القسم',
+  '{name} was deleted.': 'حُذف {name}.',
+  '{n} document only this department could see is now visible to admins and HR only.':
+    'مستند واحد كان لا يراه سوى هذا القسم أصبح متاحًا للمسؤولين والموارد البشرية فقط.',
+  '{n} documents only this department could see are now visible to admins and HR only.':
+    '{n} مستندات كان لا يراها سوى هذا القسم أصبحت متاحة للمسؤولين والموارد البشرية فقط.',
+  '{n} document': 'مستند واحد',
+  '{n} documents': '{n} مستندات',
+  '+{n}': '+{n}',
+  'Changing departments is part of the Max plan.': 'تغيير الأقسام متاح في خطة Max.',
+  'They get answers from documents for everyone, and from those restricted to their departments.':
+    'يحصل على إجابات من المستندات المتاحة للجميع، ومن المستندات المقيّدة بأقسامه.',
+  'Admins and HR get answers from every document, whatever their departments.':
+    'يحصل المسؤولون والموارد البشرية على إجابات من كل المستندات، أيًّا كانت أقسامهم.',
+  'They join these when they accept, and get answers from documents restricted to them.':
+    'ينضم إلى هذه الأقسام عند قبول الدعوة، ويحصل على إجابات من المستندات المقيّدة بها.',
+  'This is part of the Max plan. Ask your administrator about upgrading.': 'هذه الميزة متاحة في خطة Max. اسأل المسؤول عن الترقية.',
+  'Access': 'الوصول',
+  'Restricted': 'مقيّد',
+  'Everyone': 'الجميع',
+  'Admins and HR only': 'المسؤولون والموارد البشرية فقط',
+  'Everyone in the company': 'كل من في الشركة',
+  'Every member gets answers from it.': 'يحصل كل الأعضاء على إجابات منه.',
+  'Only some departments': 'أقسام محددة فقط',
+  'Their members, admins and HR get answers from it.': 'يحصل أعضاؤها والمسؤولون والموارد البشرية على إجابات منه.',
+  'Who gets answers from it': 'من يحصل على إجابات منه',
+  'Who gets answers from this document?': 'من يحصل على إجابات من هذا المستند؟',
+  'Who gets answers from new uploads': 'من يحصل على إجابات من المستندات المرفوعة الجديدة',
+  'Change who gets answers from {file}': 'تغيير من يحصل على إجابات من {file}',
+  'With no department chosen, only admins and HR get answers from it.':
+    'إن لم تختر أي قسم، فلن يحصل على إجابات منه إلا المسؤولون والموارد البشرية.',
+  'A new version of a document keeps the access of the one it replaces, unless you limit it to departments here.':
+    'تحتفظ النسخة الجديدة من المستند بإعدادات وصول النسخة التي تحل محلها، إلا إذا قصرتها على أقسام هنا.',
+  'On your plan you can make this document visible to everyone again.': 'في خطتك، يمكنك إتاحة هذا المستند للجميع مجددًا.',
+  'Admins and HR always get answers from every document. Changes apply to the next question asked.':
+    'يحصل المسؤولون والموارد البشرية دائمًا على إجابات من كل المستندات. تسري التغييرات على السؤال التالي.',
+  'Save access': 'حفظ إعدادات الوصول',
+  'Restore {file}': 'استعادة {file}',
+  'Archive {file}': 'أرشفة {file}',
+  'Access updated': 'حُدّثت إعدادات الوصول',
+  'Everyone in your company now gets answers from {file}.': 'أصبح كل من في شركتك يحصل على إجابات من {file}.',
+  'Only {departments}, admins and HR now get answers from {file}.':
+    'أصبح {departments} والمسؤولون والموارد البشرية فقط يحصلون على إجابات من {file}.',
+  'Only admins and HR now get answers from {file}.': 'أصبح المسؤولون والموارد البشرية فقط يحصلون على إجابات من {file}.',
+  'Name the department.': 'اكتب اسم القسم.',
+  'Keep the department name under 60 characters.': 'اجعل اسم القسم أقل من 60 حرفًا.',
+  'There is already a department with this name.': 'يوجد قسم بهذا الاسم بالفعل.',
+  'A workspace can have up to 100 departments.': 'يمكن أن تضم مساحة العمل حتى 100 قسم.',
+  'Department not found.': 'القسم غير موجود.',
+  'Member not found.': 'العضو غير موجود.',
+  'One of the departments no longer exists. Refresh and try again.': 'أحد الأقسام لم يعد موجودًا. حدّث الصفحة وحاول مرة أخرى.',
+  'Departments are unavailable right now. Please try again.': 'الأقسام غير متاحة الآن. حاول مرة أخرى.',
+  'The document’s access couldn’t be changed. Please try again.': 'تعذّر تغيير إعدادات الوصول للمستند. حاول مرة أخرى.',
+  'The assistant can’t check which documents you can see right now. Please try again in a moment.':
+    'لا يستطيع المساعد الآن التحقق من المستندات التي يمكنك رؤيتها. يرجى المحاولة مرة أخرى بعد قليل.',
 };

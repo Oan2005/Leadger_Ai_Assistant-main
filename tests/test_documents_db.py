@@ -82,6 +82,8 @@ class DocumentDuplicateDbTests(unittest.TestCase):
             sql = MIGRATION.read_text(encoding="utf-8")
             cur.execute(sql)
             cur.execute(sql)  # idempotent
+            # Migration 012's column (its other tables need companies and users, not created here).
+            cur.execute("ALTER TABLE documents ADD COLUMN restricted boolean NOT NULL DEFAULT false")
 
     def setUp(self):
         with psycopg2.connect(TEST_DATABASE_URL) as conn, conn.cursor() as cur:

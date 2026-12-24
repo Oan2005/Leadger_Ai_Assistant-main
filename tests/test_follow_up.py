@@ -71,6 +71,7 @@ class RetrieveTests(unittest.TestCase):
         for p in [
             mock.patch.object(chat, "caller_profile", return_value={"company_id": "company-1", "user_id": "user-1"}),
             mock.patch.object(chat, "_caller_namespace", return_value="ns"),
+            mock.patch.object(chat.document_access, "for_person", return_value=None),
             mock.patch.object(chat.encoder_model, "encode", side_effect=self.encode),
             mock.patch.object(chat.retrieval, "pinecone_query", side_effect=self.query),
             mock.patch.object(chat.response_cache, "ENABLED", True),

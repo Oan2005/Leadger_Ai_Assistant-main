@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { analyticsApi, approvedAnswersApi, companyApi, documentsApi, hrRequestsApi, invitationsApi, notificationsApi, peopleApi, planApi, policyGapsApi } from './api/services';
+import { analyticsApi, approvedAnswersApi, companyApi, departmentsApi, documentsApi, hrRequestsApi, invitationsApi, notificationsApi, peopleApi, planApi, policyGapsApi } from './api/services';
 import type { PlanFeature } from './api/types';
 
 export const qk = {
@@ -19,6 +19,7 @@ export const qk = {
   myHrRequests: ['hr-requests', 'mine'] as const,
   hrQueue: ['hr-requests', 'queue'] as const,
   approvedAnswers: ['approved-answers'] as const,
+  departments: ['departments'] as const,
 };
 
 export const useStorage = (enabled = true) =>
@@ -73,6 +74,10 @@ export const useAnalytics = (days: number | null = null) =>
 export const useDashboard = () => useQuery({ queryKey: qk.dashboard, queryFn: analyticsApi.dashboard, staleTime: 60_000, retry: 1 });
 
 export const useFlagged = () => useQuery({ queryKey: qk.flagged, queryFn: analyticsApi.flagged, staleTime: 30_000, retry: 1 });
+
+/** The company's departments (admins). Readable on every plan, so restrictions stay visible after a downgrade. */
+export const useDepartments = (enabled = true) =>
+  useQuery({ queryKey: qk.departments, queryFn: departmentsApi.list, enabled, staleTime: 30_000, retry: 1 });
 
 /** HR's approved answers (Pro and Max). */
 export const useApprovedAnswers = (enabled = true) =>

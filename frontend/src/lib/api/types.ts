@@ -42,7 +42,13 @@ export interface InvitationValidation { valid: boolean; email: string; role: Rol
 export interface InvitedSignupRequest { token: string; password: string; full_name: string }
 export interface InvitedSignupResponse { full_name: string; email: string; message: string }
 
-export interface InviteRequest { email: string; role: Role; phone: string }
+export interface InviteRequest {
+  email: string;
+  role: Role;
+  phone: string;
+  /** Departments the person joins when they accept (Max plan). */
+  department_ids?: string[];
+}
 export interface InviteResponse { success: boolean; data: { email: string; role: Role }; invite_url: string; email_sent: boolean; email_error: string | null }
 
 export type InvitationStatus = 'pending' | 'accepted' | 'expired' | 'revoked';
@@ -61,6 +67,8 @@ export interface Invitation {
   /** Full names of the admins involved; null when that admin has since been removed. */
   invited_by: string | null;
   revoked_by: string | null;
+  /** Departments the person joins on accepting; deleted ones are left out. */
+  department_ids?: string[];
 }
 export interface InvitationListResponse { invitations: Invitation[] }
 export interface RevokeInvitationResponse { success: boolean; invitation: Invitation }
@@ -75,6 +83,8 @@ export interface CompanyMember {
   created_at: string | null;
   /** Registered the company: can't be removed or lose the admin role. */
   is_owner?: boolean;
+  /** Their departments (department documents); null when they couldn't be read. */
+  department_ids: string[] | null;
 }
 
 export interface UpdateMemberRequest { full_name?: string; phone?: string; role?: Role }
@@ -113,6 +123,21 @@ export interface CompanyDocument {
   /** When an admin last marked it reviewed, and who (null if never, or they've left). */
   reviewed_at: string | null;
   reviewed_by: string | null;
+  /** Off: everyone in the company gets answers from it. On: only `department_ids` (none: only admins and HR). */
+  restricted: boolean;
+  department_ids: string[];
+}
+
+/** Who can get answers from a document (PUT /documents/{id}/access, and uploads). */
+export interface DocumentAccess { restricted: boolean; department_ids: string[] }
+
+/** A department (app/routes/departments_route.py), with how many people and live documents it has. */
+export interface Department {
+  department_id: string;
+  name: string;
+  members: number;
+  documents: number;
+  created_at: string | null;
 }
 
 /** PUT /documents/{id}/review-date and POST /documents/{id}/reviewed (Pro and Max). */
@@ -125,7 +150,13 @@ export interface DocumentReview {
 
 export type PlanKey = 'free' | 'pro' | 'max';
 /** What a plan unlocks beyond its limits (app/plans.py FEATURES). */
-export type PlanFeature = 'policy_gaps' | 'exports' | 'weekly_report' | 'review_reminders' | 'approved_answers';
+export type PlanFeature =
+  | 'policy_gaps'
+  | 'exports'
+  | 'weekly_report'
+  | 'review_reminders'
+  | 'approved_answers'
+  | 'department_documents';
 
 /** A plan's limits (app/plans.py). `members: null` is unlimited. */
 export interface PlanLimits {

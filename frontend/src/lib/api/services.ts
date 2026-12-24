@@ -9,6 +9,8 @@ import type {
   CompanyDocument,
   CompanyPlan,
   CompanyUsage,
+  Department,
+  DocumentAccess,
   DocumentReview,
   NotificationSettings,
   ReportSchedule,
@@ -72,6 +74,14 @@ export const peopleApi = {
     if (!res?.success) throw new ApiError(500, res?.error || /* i18n */ 'The user could not be removed.');
     return res;
   },
+  /** Replaces the member's departments (Max plan). Takes effect on their next question. */
+  setDepartments: async (userId: string, departmentIds: string[]) =>
+    (
+      await api<{ user_id: string; department_ids: string[] }>(`/company/users/${encodeURIComponent(userId)}/departments`, {
+        method: 'PUT',
+        json: { department_ids: departmentIds },
+      })
+    ).department_ids,
   updateOwnProfile: (userId: string, body: UpdateProfileRequest) =>
     api<{ success: boolean; message: string }>(`/employee/${encodeURIComponent(userId)}`, { method: 'PATCH', json: body }),
 };
@@ -105,9 +115,21 @@ export const companyApi = {
 };
 
 export const documentsApi = {
-  /** `replace` makes the file the next version of the company's document with the same name. */
-  upload: (file: File, onProgress: (f: number) => void, replace = false) =>
-    uploadFile<UploadResponse>(replace ? '/upload?replace=true' : '/upload', file, onProgress),
+  /** `replace` makes the file the next version of the company's document with the same name.
+   *  `access` restricts it from the start (Max plan); a replacement without it keeps the old version's access. */
+  upload: (file: File, onProgress: (f: number) => void, replace = false, access?: DocumentAccess) => {
+    const params = new URLSearchParams();
+    if (replace) params.set('replace', 'true');
+    if (access?.restricted) {
+      params.set('restricted', 'true');
+      if (access.department_ids.length) params.set('departments', access.department_ids.join(','));
+    }
+    const query = params.toString();
+    return uploadFile<UploadResponse>(query ? `/upload?${query}` : '/upload', file, onProgress);
+  },
+  /** Who can get answers from the document. Restricting needs the Max plan; opening it to everyone works on any plan. */
+  setAccess: (id: string, access: DocumentAccess) =>
+    api<DocumentAccess & { document_id: string }>(`/documents/${encodeURIComponent(id)}/access`, { method: 'PUT', json: access }),
   archive: (id: string) => api<DocumentActionResponse>(`/archive/${encodeURIComponent(id)}`, { method: 'POST' }),
   unarchive: (id: string) => api<DocumentActionResponse>(`/unarchive/${encodeURIComponent(id)}`, { method: 'POST' }),
   remove: (id: string) => api<DocumentActionResponse>(`/delete/${encodeURIComponent(id)}`, { method: 'POST' }),
@@ -120,6 +142,18 @@ export const documentsApi = {
   /** Records a review today; the next one is due `months` from now (null: no next date). */
   markReviewed: (id: string, months: number | null) =>
     api<DocumentReview>(`/documents/${encodeURIComponent(id)}/reviewed`, { method: 'POST', json: { next_review_months: months } }),
+};
+
+/** Departments, for documents only some people can see (managing them needs the Max plan). */
+export const departmentsApi = {
+  list: async () => (await api<{ departments: Department[] }>('/departments')).departments,
+  create: async (name: string) => (await api<{ department: Department }>('/departments', { method: 'POST', json: { name } })).department,
+  rename: async (id: string, name: string) =>
+    (await api<{ department: Department }>(`/departments/${encodeURIComponent(id)}`, { method: 'PUT', json: { name } })).department,
+  /** Resolves with how many documents it was the last department of: they are now visible to admins and HR only. */
+  remove: async (id: string) =>
+    (await api<{ deleted: boolean; documents_admin_only: number }>(`/departments/${encodeURIComponent(id)}`, { method: 'DELETE' }))
+      .documents_admin_only,
 };
 
 export const planApi = {

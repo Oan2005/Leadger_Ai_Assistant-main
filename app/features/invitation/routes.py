@@ -10,7 +10,9 @@ from .services import (load_dotenv,os,datetime,
                        timezone,timedelta,secrets,hashlib,Supabase_admin,HTTPException)
 from ...database.crud.invitation_crud import create_invitation, get_invitation
 from ...database.crud.users_crud import email_has_account
-from ...usage_limits import ensure_member_capacity
+from ...database.crud import departments_crud
+from ...plans import DEPARTMENT_DOCUMENTS
+from ...usage_limits import ensure_feature, ensure_member_capacity
 
 load_dotenv()
 
@@ -184,8 +186,21 @@ def deliver_email(msg: EmailMessage, recipient_email: str, purpose: str) -> str 
     return reason
 
 
-def create_invite_from_admin(email:str,role:str,phone:str,company_name:str,company_id:str,admin_id:str):
+def _invitation_departments(company_id: str, department_ids) -> list[str]:
+    """Departments for an invitation: the Max plan and the company's own departments only."""
+    ids = sorted({str(d) for d in department_ids or []})
+    if not ids:
+        return []
+    ensure_feature(company_id, DEPARTMENT_DOCUMENTS)
+    if departments_crud.unknown_departments(company_id, ids):
+        raise HTTPException(status_code=422, detail="One of the departments no longer exists. Refresh and try again.")
+    return ids
+
+
+def create_invite_from_admin(email:str,role:str,phone:str,company_name:str,company_id:str,admin_id:str,
+                             department_ids=None):
     try:
+        department_ids = _invitation_departments(company_id, department_ids)
         if email_has_account(email):
             raise HTTPException(status_code=409, detail="An account with this email already exists.")
         # Pending invitations hold a seat in the plan's member limit (app/plans.py).
@@ -215,6 +230,7 @@ def create_invite_from_admin(email:str,role:str,phone:str,company_name:str,compa
             token_hash=hashed_token,
             admin_id=admin_id,
             phone=phone,
+            department_ids=department_ids,
         )
         if result is None:
             raise HTTPException(detail="error during creating invitation", status_code=500)

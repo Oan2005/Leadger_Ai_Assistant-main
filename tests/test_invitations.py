@@ -26,7 +26,8 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = [ROOT / "app" / "database" / "migrations" / name
               for name in ("002_invitation_revocation.sql", "003_invitation_roles.sql",
-                           "004_company_namespace_unique_ci.sql", "008_company_plans.sql")]
+                           "004_company_namespace_unique_ci.sql", "008_company_plans.sql",
+                           "012_department_documents.sql")]
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 
 if not TEST_DATABASE_URL:
@@ -68,7 +69,8 @@ from app.routes.invitations_route import invitations_route  # noqa: E402
 from app import usage_limits  # noqa: E402
 
 BASE_SCHEMA = """
-DROP TABLE IF EXISTS public.company_daily_usage, public.invitations, public.users, public.companies CASCADE;
+DROP TABLE IF EXISTS public.document_departments, public.user_departments, public.departments, public.documents,
+                     public.company_daily_usage, public.invitations, public.users, public.companies CASCADE;
 DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon; END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated; END IF;
@@ -109,6 +111,12 @@ CREATE TABLE public.invitations (
     accepted_at timestamptz,
     created_at  timestamptz NOT NULL DEFAULT now(),
     phone       text CONSTRAINT invitations_phone_key UNIQUE
+);
+-- Only what migration 012 (department documents) alters.
+CREATE TABLE public.documents (
+    document_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    company_id  uuid REFERENCES public.companies (company_id),
+    status      text NOT NULL DEFAULT 'ready'
 );
 """
 
@@ -256,6 +264,15 @@ class ListInvitationsTests(InvitationTestCase):
         self.assertNotIn("token_hash", row)
         self.assertNotIn("company_id", row)
         self.assertNotIn("created_by", row)
+
+    def test_lists_the_departments_an_invitation_puts_people_in(self):
+        (sales,), (gone,) = (run_sql("INSERT INTO departments (company_id, name) VALUES (%s, %s) RETURNING department_id::text",
+                                     (self.company_a, name))[0] for name in ("Sales", "Gone"))
+        run_sql("UPDATE invitations SET department_ids = ARRAY[%s, %s]::uuid[] WHERE id = %s", (sales, gone, self.pending.id))
+        run_sql("DELETE FROM departments WHERE department_id = %s", (gone,))
+        rows = {r["id"]: r["department_ids"] for r in self.list_as(self.admin_a).json()["invitations"]}
+        self.assertEqual(rows[self.pending.id], [sales])
+        self.assertEqual(rows[self.accepted.id], [])
 
     def test_accepted_wins_over_expiry(self):
         run_sql("UPDATE invitations SET expires_at = NOW() - INTERVAL '1 day' WHERE id = %s", (self.accepted.id,))

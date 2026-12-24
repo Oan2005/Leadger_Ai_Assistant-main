@@ -1,16 +1,18 @@
 import { t, tn, tNodes } from '@/lib/i18n';
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Archive, ArchiveRestore, CheckCircle2, FileText, FileUp, Loader2, RefreshCw, Search, Trash2, UploadCloud, XCircle } from 'lucide-react';
+import { AlertTriangle, Archive, ArchiveRestore, CheckCircle2, FileText, FileUp, Globe, Loader2, Lock, RefreshCw, Search, Trash2, UploadCloud, XCircle } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { documentsApi } from '@/lib/api/services';
 import { ApiError, errorMessage } from '@/lib/api/client';
-import type { CompanyDocument, DuplicateUploadDetail } from '@/lib/api/types';
-import { qk, useDocuments, useHasFeature } from '@/lib/queries';
+import type { CompanyDocument, Department, DocumentAccess, DuplicateUploadDetail } from '@/lib/api/types';
+import { qk, useDepartments, useDocuments, useHasFeature } from '@/lib/queries';
 import { fileExtension, formatBytes, formatDate, formatNumber, humanize } from '@/lib/format';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { StorageCard } from '@/components/StorageCard';
 import { DocumentReviewDialog, ReviewDateCell, reviewStage } from '@/components/DocumentReview';
+import { AccessChoice, DocumentAccessDialog, accessSummary } from '@/components/departments/DocumentAccessDialog';
+import { DepartmentPicker } from '@/components/departments/DepartmentPicker';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -36,6 +38,8 @@ interface QueueItem {
   replace?: boolean;
   version?: number;
   existing?: DuplicateUploadDetail['existing'];
+  /** Set when the upload is restricted to departments from the start (Max plan). */
+  access?: DocumentAccess;
 }
 
 /** The duplicate-upload refusal in an error from POST /upload, if that is what it is. */
@@ -136,6 +140,24 @@ function UploadRow({ item, onDismiss, onReplace }: { item: QueueItem; onDismiss:
   );
 }
 
+/** Who gets answers from a document; a button to change it when `onEdit` is given. */
+function AccessCell({ doc, departments, onEdit }: { doc: CompanyDocument; departments: readonly Department[] | undefined; onEdit?: () => void }) {
+  const label = accessSummary(doc, departments);
+  const content = (
+    <span className="inline-flex max-w-[190px] items-center gap-1.5">
+      {doc.restricted ? <Lock className="h-3.5 w-3.5 shrink-0 text-warn" aria-hidden /> : <Globe className="h-3.5 w-3.5 shrink-0 text-ink-3" aria-hidden />}
+      <bdi className="truncate">{label}</bdi>
+    </span>
+  );
+  if (!onEdit) return <span className="text-[13px] text-ink-2">{content}</span>;
+  return (
+    <button type="button" onClick={onEdit} title={label} className="-mx-1.5 rounded-md px-1.5 py-1 text-[13px] text-ink-2 hover:bg-ink/5 hover:text-ink">
+      {content}
+      <span className="sr-only"> · {t('Change who gets answers from {file}', { file: doc.filename })}</span>
+    </button>
+  );
+}
+
 type Action = { kind: 'archive' | 'unarchive' | 'delete'; doc: Pick<CompanyDocument, 'document_id' | 'filename'> };
 
 export default function Documents() {
@@ -152,6 +174,16 @@ export default function Documents() {
   const [reviewing, setReviewing] = useState<CompanyDocument | null>(null);
   // Review dates and their reminders come with the Pro and Max plans.
   const reviews = useHasFeature('review_reminders') === true;
+  // Department documents (Max). Restrictions made before a downgrade still show, and can be lifted.
+  const departmentsFeature = useHasFeature('department_documents');
+  const anyRestricted = docs.some((d) => d.restricted);
+  const showAccess = departmentsFeature === true || anyRestricted;
+  const departments = useDepartments(showAccess);
+  const departmentList = departments.data ?? [];
+  // The access column makes the table wider: the action buttons keep their labels on wide screens only.
+  const actionLabel = showAccess ? 'hidden 2xl:inline' : 'hidden lg:inline';
+  const [uploadAccess, setUploadAccess] = useState<DocumentAccess>({ restricted: false, department_ids: [] });
+  const [accessDoc, setAccessDoc] = useState<CompanyDocument | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const working = useRef(false);
 
@@ -169,7 +201,7 @@ export default function Documents() {
     working.current = true;
     patch(next.key, { phase: 'uploading', progress: 0 });
     documentsApi
-      .upload(next.file, (f) => patch(next.key, f >= 1 ? { phase: 'processing', progress: 1 } : { progress: f }), next.replace)
+      .upload(next.file, (f) => patch(next.key, f >= 1 ? { phase: 'processing', progress: 1 } : { progress: f }), next.replace, next.access)
       .then((res) => {
         patch(next.key, { phase: 'done', chunks: res.total_chunks, version: res.version });
         refresh();
@@ -196,9 +228,11 @@ export default function Documents() {
 
   function addFiles(list: FileList | null) {
     if (!list?.length) return;
+    // The access chosen when the files were added, so changing it later doesn't affect them.
+    const access = departmentsFeature === true && uploadAccess.restricted ? { ...uploadAccess } : undefined;
     const items: QueueItem[] = Array.from(list).map((file) => {
       const problem = validate(file);
-      return { key: `${file.name}-${file.size}-${file.lastModified}-${Math.random()}`, file, phase: problem ? 'error' : 'queued', progress: 0, error: problem ?? undefined };
+      return { key: `${file.name}-${file.size}-${file.lastModified}-${Math.random()}`, file, phase: problem ? 'error' : 'queued', progress: 0, error: problem ?? undefined, access };
     });
     setQueue((q) => [...q, ...items]);
   }
@@ -285,6 +319,25 @@ export default function Documents() {
               }}
             />
           </div>
+          {departmentsFeature === true && (
+            <div className="space-y-3 border-t border-line px-5 py-4">
+              <p className="eyebrow">{t('Who gets answers from new uploads')}</p>
+              <AccessChoice compact restricted={uploadAccess.restricted} onChange={(restricted) => setUploadAccess((a) => ({ ...a, restricted }))} />
+              {uploadAccess.restricted && (
+                <DepartmentPicker
+                  label={t('Departments')}
+                  departments={departmentList}
+                  value={uploadAccess.department_ids}
+                  onChange={(department_ids) => setUploadAccess((a) => ({ ...a, department_ids }))}
+                  empty={t('No departments yet. Add them from the People page.')}
+                  hint={uploadAccess.department_ids.length ? undefined : t('With no department chosen, only admins and HR get answers from it.')}
+                />
+              )}
+              <p className="text-[12.5px] text-ink-3">
+                {t('A new version of a document keeps the access of the one it replaces, unless you limit it to departments here.')}
+              </p>
+            </div>
+          )}
           {queue.length > 0 && (
             <div className="border-t border-line px-5">
               <div className="flex items-center justify-between pt-3">
@@ -370,6 +423,7 @@ export default function Documents() {
                   <tr>
                     <Th>{t('Document')}</Th>
                     <Th className="hidden md:table-cell">{t('Uploaded')}</Th>
+                    {showAccess && <Th className="hidden md:table-cell">{t('Access')}</Th>}
                     {reviews && <Th className="hidden sm:table-cell">{t('Review by')}</Th>}
                     <Th className="hidden sm:table-cell text-end">{t('Chunks')}</Th>
                     <Th>{t('Status')}</Th>
@@ -391,11 +445,21 @@ export default function Documents() {
                             <p className="text-2xs text-ink-3">
                               {t('Version {version}', { version: d.version })}
                               {d.uploaded_by && <> · {t('by {name}', { name: d.uploaded_by })}</>}
+                              {d.restricted && <span className="md:hidden"> · {t('Restricted')}</span>}
                             </p>
                           </div>
                         </div>
                       </Td>
                       <Td className="hidden whitespace-nowrap md:table-cell">{formatDate(d.uploaded_at)}</Td>
+                      {showAccess && (
+                        <Td className="hidden py-2 md:table-cell">
+                          <AccessCell
+                            doc={d}
+                            departments={departments.data}
+                            onEdit={departmentsFeature !== false || d.restricted ? () => setAccessDoc(d) : undefined}
+                          />
+                        </Td>
+                      )}
                       {reviews && (
                         <Td className="hidden py-2 sm:table-cell">
                           <ReviewDateCell doc={d} onEdit={() => setReviewing(d)} />
@@ -414,16 +478,16 @@ export default function Documents() {
                       <Td className="text-end">
                         <div className="flex justify-end gap-1">
                           {d.status === 'archived' ? (
-                            <Button variant="ghost" size="sm" icon={<ArchiveRestore className="h-3.5 w-3.5" />} onClick={() => setAction({ kind: 'unarchive', doc: d })}>
-                              <span className="hidden lg:inline">{t('Restore')}</span>
+                            <Button variant="ghost" size="sm" icon={<ArchiveRestore className="h-3.5 w-3.5" />} onClick={() => setAction({ kind: 'unarchive', doc: d })} aria-label={t('Restore {file}', { file: d.filename })}>
+                              <span className={actionLabel}>{t('Restore')}</span>
                             </Button>
                           ) : (
-                            <Button variant="ghost" size="sm" icon={<Archive className="h-3.5 w-3.5" />} onClick={() => setAction({ kind: 'archive', doc: d })}>
-                              <span className="hidden lg:inline">{t('Archive')}</span>
+                            <Button variant="ghost" size="sm" icon={<Archive className="h-3.5 w-3.5" />} onClick={() => setAction({ kind: 'archive', doc: d })} aria-label={t('Archive {file}', { file: d.filename })}>
+                              <span className={actionLabel}>{t('Archive')}</span>
                             </Button>
                           )}
                           <Button variant="danger-ghost" size="sm" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => setAction({ kind: 'delete', doc: d })} aria-label={t('Delete {file}', { file: d.filename })}>
-                            <span className="hidden lg:inline">{t('Delete')}</span>
+                            <span className={actionLabel}>{t('Delete')}</span>
                           </Button>
                         </div>
                       </Td>
@@ -442,6 +506,7 @@ export default function Documents() {
       </Alert>
 
       {reviews && <DocumentReviewDialog doc={reviewing} onClose={() => setReviewing(null)} />}
+      {showAccess && <DocumentAccessDialog doc={accessDoc} onClose={() => setAccessDoc(null)} />}
 
       <ConfirmDialog
         open={!!action}

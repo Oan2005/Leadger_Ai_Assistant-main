@@ -1,4 +1,5 @@
 import re
+from uuid import UUID
 
 from pydantic import BaseModel,EmailStr,field_validator
 
@@ -61,6 +62,8 @@ class SignUpInvitationRequest(BaseModel):
     email:EmailStr
     role:UserRole
     phone:str
+    # Departments the person joins when they accept (Max plan).
+    department_ids: list[UUID] = []
 
 class SignUpInvitationData(BaseModel):
     email:EmailStr

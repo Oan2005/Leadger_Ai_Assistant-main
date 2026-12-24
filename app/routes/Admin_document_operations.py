@@ -14,6 +14,7 @@ import os.path
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from uuid import UUID
 
 from fastapi import Query
 from psycopg2.errors import UniqueViolation
@@ -35,7 +36,9 @@ from ..database.crud.company_crud import can_add_to_namespace
 from ..RAG.response_cache import invalidate_document
 from ..database.crud.documents_crud import find_duplicate, list_company_documents, replace_document
 from ..rate_limit import limit_upload
-from ..usage_limits import storage_limit_error
+from ..plans import DEPARTMENT_DOCUMENTS
+from ..usage_limits import ensure_feature, storage_limit_error
+from .departments_route import check_departments
 
 admin_router = APIRouter(tags=["admin-documents"])
 logger = logging.getLogger(__name__)
@@ -129,6 +132,8 @@ _INGEST_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ingest"
 async def upload_documents(
     file: UploadFile = File(...),
     replace: bool = Query(False, description="Replace the company's document with the same file name, as its next version."),
+    restricted: bool = Query(False, description="Only some departments can get answers from it (Max plan)."),
+    departments: str | None = Query(None, description="With restricted: comma-separated department ids. None: admins and HR only."),
     current_user=Depends(require_admin),
 ):
     """
@@ -137,12 +142,28 @@ async def upload_documents(
     Duplicates (see _check_duplicate): the same file again is refused with 409 `duplicate_content`;
     a different file under an existing name is refused with 409 `filename_exists` unless `replace`
     is set, which makes it that document's next version.
+
+    Access (department documents): `restricted` limits the document to `departments`. A replacement
+    that isn't restricted keeps the previous version's access.
     """
+    department_ids = _parse_department_ids(departments) if restricted else []
     contents = await file.read()
     loop = asyncio.get_running_loop()
     return await loop.run_in_executor(
-        _INGEST_EXECUTOR, functools.partial(_ingest_upload, file.filename, contents, current_user, replace)
+        _INGEST_EXECUTOR,
+        functools.partial(_ingest_upload, file.filename, contents, current_user, replace, restricted, department_ids),
     )
+
+
+def _parse_department_ids(value: str | None) -> list[str]:
+    ids = []
+    for part in (value or "").split(","):
+        if part.strip():
+            try:
+                ids.append(str(UUID(part.strip())))
+            except ValueError:
+                raise HTTPException(status_code=422, detail="One of the departments no longer exists. Refresh and try again.")
+    return sorted(set(ids))
 
 
 def _conflict(code: str, message: str, existing: dict) -> HTTPException:
@@ -187,7 +208,8 @@ def _retire_replaced(document_id: str, company_id: str, namespace: str) -> None:
         logger.exception("Could not clear cached answers of replaced document %s", document_id)
 
 
-def _ingest_upload(filename, contents: bytes, current_user, replace: bool = False):
+def _ingest_upload(filename, contents: bytes, current_user, replace: bool = False,
+                   restricted: bool = False, department_ids: list[str] | None = None):
     """The whole upload pipeline (blocking: database, Docling, embedding, Pinecone)."""
 
     try:
@@ -215,6 +237,11 @@ def _ingest_upload(filename, contents: bytes, current_user, replace: bool = Fals
 
         company_id = requested_info["company_id"]
         uploaded_by = requested_info["user_id"]
+
+        # Before any parsing: restricting needs the Max plan and the company's own departments.
+        if restricted:
+            ensure_feature(company_id, DEPARTMENT_DOCUMENTS)
+            department_ids = check_departments(company_id, department_ids or [])
 
         # --------------------------------------------------
         # 3. Get company namespace
@@ -387,6 +414,8 @@ def _ingest_upload(filename, contents: bytes, current_user, replace: bool = Fals
                     pinecone_namespace=company_namespace,
                     total_chunks=chunk_count,
                     content_sha256=content_sha256,
+                    restricted=restricted,
+                    department_ids=department_ids or [],
                 )
 
                 if replacing:

@@ -62,6 +62,7 @@ class ParallelEmbeddingTests(unittest.TestCase):
             mock.patch.object(chat.retrieval, "pinecone_query",
                               side_effect=lambda **kw: self.queries.append(kw) or DOCS),
             mock.patch.object(chat.response_cache, "prepare", return_value=None),
+            mock.patch.object(chat.document_access, "for_person", return_value=None),
             mock.patch.object(chat, "LLM_response",
                               return_value={"response": '{"answer": "21 days.", "confidence": 0.9}', "usage": None, "model": "m"}),
             mock.patch.object(chat_llm, "call_llm", side_effect=lambda *a, **k: FakeStream('{"answer": "21 days.", "confidence": 0.9}')),

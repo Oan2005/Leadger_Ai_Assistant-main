@@ -20,6 +20,8 @@ class InvitationRecord(BaseModel):
     revoked_at: datetime | None = None
     invited_by: str | None = None
     revoked_by: str | None = None
+    # Departments the person joins on accepting (Max plan); deleted ones are left out.
+    department_ids: list[str] = []
 
 
 class InvitationListResponse(BaseModel):

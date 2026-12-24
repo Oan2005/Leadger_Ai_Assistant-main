@@ -39,6 +39,7 @@ export function toMember(row: unknown): CompanyMember | null {
       role: String(r.role ?? 'employee'),
       phone: r.phone ? String(r.phone) : null,
       created_at: r.created_at ? String(r.created_at) : null,
+      department_ids: null,
     };
   }
   if (!Array.isArray(row)) return null;
@@ -68,6 +69,7 @@ export function toMember(row: unknown): CompanyMember | null {
     role: role ?? 'employee',
     phone: phone ?? null,
     created_at: created_at ?? null,
+    department_ids: null,
   };
 }
 
@@ -75,10 +77,20 @@ export function toMembers(body: unknown): CompanyMember[] {
   const rows = (body as { users?: unknown[] } | null)?.users;
   if (!Array.isArray(rows)) return [];
   const ownerId = (body as { owner_id?: unknown }).owner_id;
+  // { user_id: department ids } for those in a department; null when the server couldn't read them.
+  const raw = (body as { departments?: unknown }).departments;
+  const departments = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
   return rows
     .map(toMember)
     .filter((m): m is CompanyMember => m !== null)
-    .map((m) => ({ ...m, is_owner: m.user_id === ownerId }));
+    .map((m) => {
+      const ids = departments?.[m.user_id];
+      return {
+        ...m,
+        is_owner: m.user_id === ownerId,
+        department_ids: departments ? (Array.isArray(ids) ? ids.map(String) : []) : null,
+      };
+    });
 }
 
 export function toStorage(body: unknown): StorageUsage {

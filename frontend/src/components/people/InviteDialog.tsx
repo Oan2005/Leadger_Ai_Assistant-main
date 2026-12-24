@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, Copy, MailCheck } from 'lucide-react';
 import { peopleApi } from '@/lib/api/services';
-import { qk } from '@/lib/queries';
+import { qk, useDepartments, useHasFeature } from '@/lib/queries';
 import { ApiError, errorMessage } from '@/lib/api/client';
 import type { KnownRole } from '@/lib/api/types';
 import { INVITABLE_ROLES, roleDescription, roleLabel } from '@/lib/roles';
@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/Button';
 import { Field, Input, Select } from '@/components/ui/Field';
 import { Alert } from '@/components/ui/Feedback';
 import { useToast } from '@/components/ui/Toast';
+import { DepartmentPicker } from '@/components/departments/DepartmentPicker';
 
 // The server's exact message (compared, never shown). i18n-ignore
 const PENDING_INVITE = 'Email exists and invitation was not accepted'; // i18n-ignore
@@ -24,6 +25,11 @@ export function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChan
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [role, setRole] = useState<KnownRole>('employee');
+  const [departmentIds, setDepartmentIds] = useState<string[]>([]);
+  // Department documents (Max): the invited person joins these when they accept.
+  const departmentsAllowed = useHasFeature('department_documents') === true;
+  const departments = useDepartments(open && departmentsAllowed);
+  const departmentList = departmentsAllowed ? (departments.data ?? []) : [];
   const [errors, setErrors] = useState<Errors<'email' | 'phone'>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [pendingExists, setPendingExists] = useState(false);
@@ -35,6 +41,7 @@ export function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChan
     setEmail('');
     setPhone('');
     setRole('employee');
+    setDepartmentIds([]);
     setErrors({});
     setServerError(null);
     setPendingExists(false);
@@ -60,7 +67,9 @@ export function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChan
     setBusy(true);
     setServerError(null);
     try {
-      const body = { email: email.trim(), phone: phone.trim(), role };
+      // Only ids still in the list: a department deleted meanwhile is dropped rather than refused.
+      const department_ids = departmentIds.filter((id) => departmentList.some((d) => d.department_id === id));
+      const body = { email: email.trim(), phone: phone.trim(), role, ...(department_ids.length ? { department_ids } : {}) };
       const res = resend ? await peopleApi.reinvite(body) : await peopleApi.invite(body);
       setSent({ email: body.email, url: res.invite_url, emailed: res.email_sent, reason: res.email_error });
       setPendingExists(false);
@@ -192,6 +201,15 @@ export function InviteDialog({ open, onOpenChange }: { open: boolean; onOpenChan
               </Select>
             )}
           </Field>
+          {departmentList.length > 0 && (
+            <DepartmentPicker
+              label={t('Departments')}
+              departments={departmentList}
+              value={departmentIds}
+              onChange={setDepartmentIds}
+              hint={t('They join these when they accept, and get answers from documents restricted to them.')}
+            />
+          )}
         </form>
       )}
     </Dialog>

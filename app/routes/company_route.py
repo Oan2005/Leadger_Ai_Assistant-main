@@ -7,6 +7,7 @@ from .route_services import delete_company,get_users_by_company_id
 from ..auth.user_auth import require_admin
 from ..database.crud.company_crud import get_company_owner_id, get_namespace_by_company_id, is_company_owner, \
     update_company_name, check_company_existence
+from ..database.crud import departments_crud
 from ..database.crud.users_crud import get_user_by_id
 from ..supabase_client_package.supabase_connection import Supabase_admin
 
@@ -51,7 +52,13 @@ def get_company_users(current_user = Depends(require_admin)):
     users = get_users_by_company_id(user_company_id)
     if users is False:
         raise HTTPException(status_code=404, detail="No users exists in the Company")
-    return {**users, "owner_id": get_company_owner_id(user_company_id)}
+    # Each member's department ids (department documents), keyed by user id.
+    try:
+        departments = departments_crud.member_departments(user_company_id)
+    except Exception:
+        logger.exception("Could not read member departments for company %s", user_company_id)
+        departments = None
+    return {**users, "owner_id": get_company_owner_id(user_company_id), "departments": departments}
 
 
 #DONE

@@ -14,20 +14,51 @@ class documents(BaseModel):
     total_chunks:int
     # SHA-256 of the uploaded file (hex); see migration 007.
     content_sha256: str | None = None
+    # Who can get answers from it (migration 012): everyone, or only these departments (none:
+    # admins and HR only). Saved in the same transaction as the record, so an employee can never
+    # see a restricted upload, not even for a moment.
+    restricted: bool = False
+    department_ids: list[str] = []
 
 _INSERT_DOCUMENT = """
     INSERT INTO documents (
         document_id, company_id, uploaded_by, filename, version, status,
-        pinecone_namespace, total_chunks, content_sha256
+        pinecone_namespace, total_chunks, content_sha256, restricted
     )
-    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
     RETURNING *;
 """
 
 
 def _insert_values(data: documents) -> tuple:
     return (data.document_id, data.company_id, data.uploaded_by, data.filename, data.version,
-            data.status, data.pinecone_namespace, data.total_chunks, data.content_sha256)
+            data.status, data.pinecone_namespace, data.total_chunks, data.content_sha256, data.restricted)
+
+
+def _insert_document(cur, data: documents, inherit_from: str | None = None):
+    """Inserts the record and its departments. A replacement (``inherit_from``, the old version) that
+    doesn't choose departments itself keeps the old version's access, so replacing a file never
+    opens it to more people."""
+    restricted, department_ids = data.restricted, list(data.department_ids)
+    if inherit_from and not restricted:
+        cur.execute("SELECT restricted FROM documents WHERE document_id = %s AND company_id = %s",
+                    (inherit_from, data.company_id))
+        row = cur.fetchone()
+        if row and row[0]:
+            restricted = True
+            cur.execute("SELECT department_id::text FROM document_departments WHERE document_id = %s",
+                        (inherit_from,))
+            department_ids = [r[0] for r in cur.fetchall()]
+    cur.execute(_INSERT_DOCUMENT, _insert_values(data.model_copy(update={"restricted": restricted})))
+    record = cur.fetchone()
+    if record is not None and restricted and department_ids:
+        cur.execute(
+            """INSERT INTO document_departments (document_id, department_id, company_id)
+               SELECT %s, department_id, company_id FROM departments
+               WHERE company_id = %s AND department_id = ANY(%s::uuid[])""",
+            (data.document_id, data.company_id, sorted(set(department_ids))),
+        )
+    return record
 
 
 def find_duplicate(company_id: str, content_sha256: str, filename: str) -> dict | None:
@@ -73,8 +104,7 @@ def replace_document(old_document_id: str, data: documents) -> dict | None:
             )
             if cur.rowcount == 0:
                 return None
-            cur.execute(_INSERT_DOCUMENT, _insert_values(data))
-            record = cur.fetchone()
+            record = _insert_document(cur, data, inherit_from=old_document_id)
     return {"success": True, "message": record}
 
 
@@ -82,9 +112,7 @@ def create_documents(data: documents):
     try:
         with connect_to_database() as conn:
             with conn.cursor() as cur:
-                cur.execute(_INSERT_DOCUMENT, _insert_values(data))
-
-                record = cur.fetchone()
+                record = _insert_document(cur, data)
                 if record is None:
                     return False
                 conn.commit()
@@ -194,7 +222,11 @@ def list_company_documents(company_id: str) -> list[dict]:
             cur.execute(
                 """
                 SELECT d.document_id::text, d.filename, d.version, d.status, d.total_chunks,
-                       d.uploaded_at, u.full_name, d.review_by, d.reviewed_at, reviewer.full_name
+                       d.uploaded_at, u.full_name, d.review_by, d.reviewed_at, reviewer.full_name,
+                       d.restricted,
+                       COALESCE((SELECT array_agg(dd.department_id::text ORDER BY dd.department_id)
+                                 FROM document_departments dd
+                                 WHERE dd.document_id = d.document_id AND dd.company_id = d.company_id), '{}')
                 FROM documents d
                 LEFT JOIN users u ON u.user_id = d.uploaded_by
                 LEFT JOIN users reviewer ON reviewer.user_id = d.reviewed_by
@@ -209,7 +241,7 @@ def list_company_documents(company_id: str) -> list[dict]:
         {"document_id": document_id, "filename": filename, "version": version, "status": status,
          "total_chunks": total_chunks, "uploaded_at": _utc_iso(uploaded_at), "uploaded_by": uploaded_by,
          "review_by": review_by.isoformat() if review_by else None, "reviewed_at": _utc_iso(reviewed_at),
-         "reviewed_by": reviewed_by}
+         "reviewed_by": reviewed_by, "restricted": bool(restricted), "department_ids": list(department_ids)}
         for (document_id, filename, version, status, total_chunks, uploaded_at, uploaded_by,
-             review_by, reviewed_at, reviewed_by) in rows
+             review_by, reviewed_at, reviewed_by, restricted, department_ids) in rows
     ]

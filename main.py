@@ -23,6 +23,7 @@ from app.routes.exports_route import exports_route
 from app.routes.notifications_route import notifications_route
 from app.routes.document_review_route import document_review_route
 from app.routes.approved_answers_route import approved_answers_route
+from app.routes.departments_route import departments_route
 from app.notifications import runner as scheduled_emails
 from app.auth.password_reset import password_router
 from app.RAG.embedding.embedding_model import encoder_model
@@ -111,6 +112,8 @@ app.include_router(notifications_route)
 app.include_router(document_review_route)
 # HR's approved answers, reused by the assistant (Pro and Max plans)
 app.include_router(approved_answers_route)
+# Departments and documents only some of them can see (Max plan)
+app.include_router(departments_route)
 
 
 

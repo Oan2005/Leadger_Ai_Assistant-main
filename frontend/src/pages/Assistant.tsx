@@ -10,7 +10,7 @@ import { firstName, formatDate, greeting } from '@/lib/format';
 import { Button } from '@/components/ui/Button';
 import { LogoMark } from '@/components/layout/Logo';
 import { RichText } from '@/components/assistant/RichText';
-import { ConfidenceIndicator } from '@/components/assistant/Confidence';
+import { ApprovedIndicator, ConfidenceIndicator } from '@/components/assistant/Confidence';
 import { Sources } from '@/components/assistant/Sources';
 import { AskHr } from '@/components/assistant/AskHr';
 import type { PreviousTurn } from '@/lib/api/types';
@@ -44,7 +44,7 @@ function CopyButton({ text }: { text: string }) {
       aria-label={done ? t('Copied') : t('Copy answer')}
     >
       {done ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-      <span className="hidden sm:inline">{done ? 'Copied' : 'Copy'}</span>
+      <span className="hidden sm:inline">{done ? t('Copied') : t('Copy')}</span>
     </button>
   );
 }
@@ -75,8 +75,10 @@ const HISTORY_TURNS = 3;
 
 // Same band as the "Not found in documents" label in components/assistant/Confidence.tsx.
 const lowConfidence = (m: ChatMessage) => typeof m.confidence === 'number' && m.confidence < 0.4;
-// Greetings and thanks (no sources, full confidence) don't need an HR route.
-const showAskHr = (m: ChatMessage) => lowConfidence(m) || (m.sources?.length ?? 0) > 0 || Boolean(m.hr_request_id);
+// Greetings and thanks (no sources, full confidence) don't need an HR route; answers HR approved keep one,
+// for a case the general answer doesn't cover.
+const showAskHr = (m: ChatMessage) =>
+  lowConfidence(m) || (m.sources?.length ?? 0) > 0 || Boolean(m.approved) || Boolean(m.hr_request_id);
 
 /** The last answered questions, oldest first: each question with the answer right after it. */
 function previousTurns(messages: ChatMessage[]): PreviousTurn[] {
@@ -140,7 +142,11 @@ function MessageView({
           {msg.sources && msg.sources.length > 0 && <Sources sources={msg.sources} />}
         </div>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
-          {typeof msg.confidence === 'number' && <ConfidenceIndicator value={msg.confidence} />}
+          {msg.approved ? (
+            <ApprovedIndicator updatedAt={msg.approved.updated_at} />
+          ) : (
+            typeof msg.confidence === 'number' && <ConfidenceIndicator value={msg.confidence} />
+          )}
           <span className="font-mono text-2xs text-ink-3">{formatDate(msg.created_at, { timeStyle: 'short' })}</span>
           <span className="ms-auto">
             <CopyButton text={msg.content} />
@@ -264,6 +270,7 @@ export default function Assistant() {
               confidence: Number(res.confidence),
               sources: res.sources ?? [],
               conversation_id: res.conversation_id,
+              approved: res.approved ?? null,
               created_at: new Date().toISOString(),
             },
           ],

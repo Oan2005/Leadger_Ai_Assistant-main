@@ -158,6 +158,7 @@ _FEATURE_NAMES = {
     "exports": "CSV and PDF exports",
     "weekly_report": "Weekly HR report emails",
     "review_reminders": "Document review reminders",
+    "approved_answers": "Approved answers",
 }
 
 

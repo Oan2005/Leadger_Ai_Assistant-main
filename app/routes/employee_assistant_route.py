@@ -16,6 +16,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from .route_services import HTTPException
 from .route_services import get_current_user
 from .route_services import APIRouter, Depends
+from ..RAG import approved_answers
 from ..RAG import confidence as answer_confidence
 from ..RAG.citations import cited_sources
 from ..RAG.follow_up import standalone_question
@@ -28,6 +29,7 @@ from ..RAG.vector_database.llm_response.LLM import (
     GENERATION_FINGERPRINT, LLM_response, LLM_response_stream, MalformedLLMResponse, parse_llm_answer,
 )
 from ..analysis.conversation_analysis import AnalysisFailed, analysis_process
+from ..database.crud import approved_answers_crud
 from ..database.crud.company_crud import get_namespace_by_company_id
 from ..database.crud.conversation_crud import create_conversation
 from ..database.crud.conversation_document_crud import create_documents_from_pinecone
@@ -132,9 +134,10 @@ def start_question_embedding(
 def _retrieve(question: str, current_user, question_vector: Future | None = None, history=None):
     """Resolve the company from the signed-in user (never from the request) and retrieve context.
 
-    Returns (company_id, user_id, docs, cache_request, search_question): ``search_question`` is the
-    question made standalone using ``history`` (the question itself when it needs no history), and
-    is what gets retrieved, answered and cached."""
+    Returns (company_id, user_id, docs, cache_request, search_question, approved): ``search_question``
+    is the question made standalone using ``history`` (the question itself when it needs no history),
+    and is what gets retrieved, answered and cached. ``approved`` is HR's approved answer for it
+    (app/RAG/approved_answers.py), if there is one: then nothing is retrieved (docs is empty)."""
     requested_info = caller_profile(current_user, get_user_by_id)
     if not requested_info:
         raise HTTPException(status_code=404, detail="User not found")
@@ -145,9 +148,11 @@ def _retrieve(question: str, current_user, question_vector: Future | None = None
         raise HTTPException(status_code=404, detail="Company not found")
 
     namespace = str(namespace).lower()
-    # Greetings and thanks get a canned reply whatever came before, so they skip the rewrite.
+    # Greetings and thanks get a canned reply whatever came before, so they skip the rewrite and
+    # approved answers.
+    small_talk = small_talk_reply(question) is not None
     search_question = question
-    if history and small_talk_reply(question) is None:
+    if history and not small_talk:
         search_question = standalone_question(question, history)
     if search_question != question:
         logger.info("Follow-up question rewritten for retrieval")
@@ -158,6 +163,11 @@ def _retrieve(question: str, current_user, question_vector: Future | None = None
         vector = question_vector.result()
     else:
         vector = encoder_model.encode(_embedding_text(question))
+    if not small_talk:
+        # In the language the employee wrote in, like the reply.
+        approved = approved_answers.find(company_id, search_question, vector, reply_language(question))
+        if approved:
+            return company_id, requested_info["user_id"], [], None, search_question, approved
     docs = retrieval.pinecone_query(
         employee_question=search_question,
         top_k=_TOP_K,
@@ -175,7 +185,7 @@ def _retrieve(question: str, current_user, question_vector: Future | None = None
         docs=docs,
         generation_fp=_CACHE_GENERATION_FP,
     )
-    return company_id, requested_info["user_id"], docs, cache_request, search_question
+    return company_id, requested_info["user_id"], docs, cache_request, search_question, None
 
 
 def _persist_and_analyse(
@@ -190,6 +200,7 @@ def _persist_and_analyse(
     docs: list[dict],
     cached: bool = False,
     conversation_id: str | None = None,
+    approved_answer_id: str | None = None,
 ) -> None:
     try:
         insert_request = create_conversation(
@@ -204,6 +215,7 @@ def _persist_and_analyse(
             prompt_tokens=getattr(usage, "prompt_tokens", 0) or 0,
             completion_tokens=getattr(usage, "completion_tokens", 0) or 0,
             cached=cached,
+            approved_answer_id=approved_answer_id,
         )
     except Exception:
         logger.exception("Failed to persist conversation for session %s", session_id)
@@ -242,6 +254,27 @@ def _serve_from_cache(cache_request, company_id, session_id, user_id, question, 
     return hit
 
 
+def _record_approved_use(company_id: str, answer_id: str) -> None:
+    try:
+        approved_answers_crud.record_use(company_id, answer_id)
+    except Exception:
+        logger.exception("Failed to count a use of approved answer %s", answer_id)
+
+
+def _serve_approved(approved, company_id, session_id, user_id, question, started, conversation_id) -> dict:
+    """Records an approved answer being given, and returns the fields the client gets with it."""
+    _analysis_pool.submit(_record_approved_use, company_id, approved.answer_id)
+    _analysis_pool.submit(
+        _persist_and_analyse, company_id, session_id, user_id, question,
+        approved.answer, approved_answers.CONFIDENCE, _elapsed_ms(started), None, [],
+        conversation_id=conversation_id, approved_answer_id=approved.answer_id,
+    )
+    updated_at = approved.updated_at.isoformat().replace("+00:00", "Z") if approved.updated_at else None
+    return {"answer": approved.answer, "confidence": approved_answers.CONFIDENCE, "sources": [],
+            "session_id": session_id, "conversation_id": conversation_id, "cached": False,
+            "approved": {"answer_id": approved.answer_id, "updated_at": updated_at}}
+
+
 def _reply_without_llm(question: str, docs: list[dict]) -> tuple[str, float] | None:
     """A canned reply when the LLM isn't needed: greetings, thanks and goodbyes always (even when
     some chunk happens to pass the threshold, e.g. "مرحبا" at 0.57), and the standard "contact HR"
@@ -271,10 +304,14 @@ def employee_chat(
     session_id = session_id or str(uuid.uuid4())
     # This turn's id, returned to the client so it can send the turn to HR (hr_requests_route.py).
     conversation_id = str(uuid.uuid4())
-    company_id, user_id, docs, cache_request, search_question = _retrieve(
+    company_id, user_id, docs, cache_request, search_question, approved = _retrieve(
         question, current_user, question_vector, context.history if context else None,
     )
     language = reply_language(question)  # the employee's language, also for a rewritten follow-up
+
+    if approved:
+        reserve_question(company_id)  # counts like any answer (429 when the day's are used up)
+        return _serve_approved(approved, company_id, session_id, user_id, question, started, conversation_id)
 
     canned = _reply_without_llm(question, docs)
     if canned:
@@ -334,23 +371,28 @@ def employee_chat_stream(
     context: ChatContext | None = Body(None),
 ):
     """Server-Sent Events: `delta` events carry answer text as it is generated,
-    then a final `done` event (answer, confidence, sources, session_id, conversation_id, cached) or an
-    `error` event.
+    then a final `done` event (answer, confidence, sources, session_id, conversation_id, cached, and
+    ``approved`` when HR's approved answer was given) or an `error` event.
     The optional JSON body (ChatContext) carries the conversation so far, for follow-up questions.
     ``sources`` lists the files the answer cites: ``[{"document_id", "filename", "sections"}]``."""
     session_id = session_id or str(uuid.uuid4())
     # This turn's id, returned to the client so it can send the turn to HR (hr_requests_route.py).
     conversation_id = str(uuid.uuid4())
-    company_id, user_id, docs, cache_request, search_question = _retrieve(
+    company_id, user_id, docs, cache_request, search_question, approved = _retrieve(
         question, current_user, question_vector, context.history if context else None,
     )
     language = reply_language(question)  # the employee's language, also for a rewritten follow-up
-    canned = _reply_without_llm(question, docs)
+    canned = None if approved else _reply_without_llm(question, docs)
     # Counted before the response starts, so a used-up daily limit is a plain 429 rather than an
     # event inside a 200 stream. Given back if the answer fails.
     reservation = None if canned else reserve_question(company_id)
 
     def events():
+        if approved:
+            done = _serve_approved(approved, company_id, session_id, user_id, question, started, conversation_id)
+            yield _sse({"type": "delta", "text": done["answer"]})
+            yield _sse({"type": "done", **done})
+            return
         if canned:
             answer, confidence = canned
             _analysis_pool.submit(

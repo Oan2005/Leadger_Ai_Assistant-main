@@ -1,8 +1,8 @@
 import { t } from '@/lib/i18n';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CircleCheck } from 'lucide-react';
-import { useFlagged } from '@/lib/queries';
+import { BadgeCheck, CircleCheck } from 'lucide-react';
+import { useFlagged, useHasFeature } from '@/lib/queries';
 import type { FlaggedQuestion } from '@/lib/api/types';
 import { formatNumber } from '@/lib/format';
 import { cn } from '@/lib/cn';
@@ -13,6 +13,7 @@ import { QuestionItem } from '@/components/assistant/QuestionItem';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/Feedback';
+import { ApprovedAnswerDialog, ApprovedAnswerLink, type ApprovedAnswerDraft } from '@/components/ApprovedAnswerDialog';
 
 type Filter = 'all' | 'unresolved' | 'hr';
 const FILTERS: Filter[] = ['all', 'unresolved', 'hr'];
@@ -27,6 +28,8 @@ const MATCHES: Record<Filter, (q: FlaggedQuestion) => boolean> = {
  * the URL (?show=unresolved | hr) so the overview can link straight to either list. */
 export default function Flagged() {
   const flagged = useFlagged();
+  const canApprove = useHasFeature('approved_answers') === true;
+  const [draft, setDraft] = useState<ApprovedAnswerDraft | null>(null);
   const [params, setParams] = useSearchParams();
   const param = params.get('show');
   const filter: Filter = param === 'unresolved' || param === 'hr' ? param : 'all';
@@ -91,6 +94,30 @@ export default function Flagged() {
                     {q.missing_document && <Badge>{t('Document may be missing')}</Badge>}
                   </>
                 }
+                actions={
+                  q.approved_answer_id ? (
+                    <ApprovedAnswerLink answerId={q.approved_answer_id} />
+                  ) : (
+                    canApprove &&
+                    q.question && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraft({
+                            questions: [q.question],
+                            // Start from the assistant's answer when it was partly right; otherwise from nothing.
+                            answer: q.confidence != null && q.confidence >= 0.4 ? q.answer : '',
+                            source_conversation_id: q.conversation_id,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 text-[12.5px] font-medium text-primary underline-offset-4 hover:underline"
+                      >
+                        <BadgeCheck className="h-3.5 w-3.5" aria-hidden />
+                        {t('Write approved answer')}
+                      </button>
+                    )
+                  )
+                }
               />
             ))}
           </ul>
@@ -99,6 +126,7 @@ export default function Flagged() {
       {limit != null && items.length >= limit && (
         <p className="mt-3 text-[12.5px] text-ink-3">{t('Showing the {n} most recent.', { n: formatNumber(limit) })}</p>
       )}
+      <ApprovedAnswerDialog open={draft !== null} onOpenChange={(o) => !o && setDraft(null)} draft={draft} />
     </div>
   );
 }

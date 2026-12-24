@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { analyticsApi, companyApi, documentsApi, hrRequestsApi, invitationsApi, notificationsApi, peopleApi, planApi, policyGapsApi } from './api/services';
+import { analyticsApi, approvedAnswersApi, companyApi, documentsApi, hrRequestsApi, invitationsApi, notificationsApi, peopleApi, planApi, policyGapsApi } from './api/services';
 import type { PlanFeature } from './api/types';
 
 export const qk = {
@@ -18,6 +18,7 @@ export const qk = {
   flagged: ['flagged'] as const,
   myHrRequests: ['hr-requests', 'mine'] as const,
   hrQueue: ['hr-requests', 'queue'] as const,
+  approvedAnswers: ['approved-answers'] as const,
 };
 
 export const useStorage = (enabled = true) =>
@@ -72,3 +73,7 @@ export const useAnalytics = (days: number | null = null) =>
 export const useDashboard = () => useQuery({ queryKey: qk.dashboard, queryFn: analyticsApi.dashboard, staleTime: 60_000, retry: 1 });
 
 export const useFlagged = () => useQuery({ queryKey: qk.flagged, queryFn: analyticsApi.flagged, staleTime: 30_000, retry: 1 });
+
+/** HR's approved answers (Pro and Max). */
+export const useApprovedAnswers = (enabled = true) =>
+  useQuery({ queryKey: qk.approvedAnswers, queryFn: approvedAnswersApi.list, enabled, staleTime: 30_000, retry: 1 });

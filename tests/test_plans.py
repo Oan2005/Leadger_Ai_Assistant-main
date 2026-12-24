@@ -191,7 +191,7 @@ class ChatDailyLimitTests(unittest.TestCase):
         self.reservation = mock.MagicMock()
         self.reserve = mock.MagicMock(return_value=self.reservation)
         for target, value in (
-            ("_retrieve", mock.MagicMock(side_effect=lambda q, *a: ("company-1", "user-1", self.docs, None, q))),
+            ("_retrieve", mock.MagicMock(side_effect=lambda q, *a: ("company-1", "user-1", self.docs, None, q, None))),
             ("_analysis_pool", mock.MagicMock()),
             ("reserve_question", self.reserve),
         ):

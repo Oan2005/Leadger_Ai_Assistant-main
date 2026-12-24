@@ -22,6 +22,9 @@ variables in your shell/deployment environment before running the app.
 | `SCHEDULED_EMAILS_ENABLED` | No | `false` stops the app from sending the weekly HR report and document review reminders (Pro and Max plans). Default on. Turn it off when the emails are sent by `python scripts/send_scheduled_emails.py` from cron instead, or on a copy of the app that shares the production database. |
 | `SCHEDULED_EMAILS_INTERVAL_SECONDS` | No | How often the app checks whether a report or reminder is due. Default `600` (10 minutes), minimum `60`. |
 | `TEST_EMAIL_RATE_PER_HOUR` | No | How many test copies of the weekly report one person can email themselves per hour. Default `5`. |
+| `APPROVED_ANSWERS_ENABLED` | No | `false` stops chat from giving HR's approved answers (Pro and Max plans); every question then goes to the assistant as before. Default on. Needs the tables from `app/database/migrations/011_approved_answers.sql`; without them chat still works and simply finds no approved answer. |
+| `APPROVED_ANSWERS_CLOSE_MATCHES` | No | `false` gives an approved answer only when the question matches one of its questions word for word (after normalising case and punctuation). Default on: a reworded question (similarity at least `0.75`) gets it too, after a one-word check by `google/gemini-2.5-flash-lite` that both ask the same thing. If that check fails or times out, only exact matches are used. Calibrated with `python -m scripts.approved_answers_calibration.run --llm`. |
+| `ANSWER_CHECK_RATE_PER_HOUR` | No | How many questions one HR user or admin can test with "Try a question" on the Approved answers page per hour. Default `60`. |
 
 Using Resend's SMTP instead of Gmail: `SMTP_HOST=smtp.resend.com`, `SMTP_PORT=465`,
 `SMTP_USER=resend` (the literal word), `SMTP_PASSWORD=<API key>`, and `SMTP_FROM` on a

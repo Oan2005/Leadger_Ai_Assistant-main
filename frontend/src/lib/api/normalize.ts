@@ -162,6 +162,7 @@ export function toFlagged(body: unknown): FlaggedData {
         unresolved: o.unresolved === true,
         needs_hr_review: o.needs_hr_review === true,
         missing_document: o.missing_document === true,
+        approved_answer_id: typeof o.approved_answer_id === 'string' ? o.approved_answer_id : null,
       };
     }),
   };

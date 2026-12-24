@@ -30,6 +30,8 @@ os.environ.update({
     "PLAN_LIMITS_ENABLED": "false",
     # No background email thread in tests; tests/test_notifications*.py call runner.run_due() directly.
     "SCHEDULED_EMAILS_ENABLED": "false",
+    # No approved-answer lookups (a database query) in chat tests; tests of the feature turn it on.
+    "APPROVED_ANSWERS_ENABLED": "false",
 })
 
 

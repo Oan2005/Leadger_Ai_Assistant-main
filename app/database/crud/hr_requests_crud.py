@@ -80,7 +80,11 @@ def list_for_company(company_id: str, status: str | None = None, limit: int = 20
             SELECT {_REQUEST_COLUMNS},
                    asker.user_id AS asker_id, asker.full_name AS asker_name, asker.email AS asker_email,
                    handler.full_name AS handled_by_name,
-                   c.answer AS assistant_answer, c.confidence AS assistant_confidence
+                   c.answer AS assistant_answer, c.confidence AS assistant_confidence,
+                   -- The approved answer HR made from this reply, if any (migration 011).
+                   (SELECT aa.answer_id::text FROM approved_answers aa
+                    WHERE aa.company_id = r.company_id AND aa.source_request_id = r.request_id
+                    ORDER BY aa.created_at LIMIT 1) AS approved_answer_id
             FROM hr_requests r
             JOIN users asker ON asker.user_id = r.user_id AND asker.company_id = r.company_id
             LEFT JOIN users handler ON handler.user_id = r.handled_by

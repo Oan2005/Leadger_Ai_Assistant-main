@@ -505,7 +505,7 @@ class PlanFeatureTests(unittest.TestCase):
             self.assertTrue(plans.PLANS[key].has(plans.REVIEW_REMINDERS))
         self.assertFalse(plans.PLANS["free"].has(plans.WEEKLY_REPORT))
         self.assertEqual(plans.plan_summary(plans.PLANS["pro"])["features"],
-                         ["policy_gaps", "exports", "weekly_report", "review_reminders"])
+                         ["policy_gaps", "exports", "weekly_report", "review_reminders", "approved_answers"])
 
 
 if __name__ == "__main__":

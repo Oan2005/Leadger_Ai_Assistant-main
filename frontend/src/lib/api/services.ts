@@ -1,6 +1,10 @@
 import { api, ApiError, downloadFile, streamEvents, uploadFile } from './client';
 import { toAnalytics, toDashboard, toFlagged, toMembers, toStorage } from './normalize';
 import type {
+  ApprovedAnswer,
+  ApprovedAnswerChanges,
+  ApprovedAnswerMatch,
+  NewApprovedAnswer,
   ChatResponse,
   CompanyDocument,
   CompanyPlan,
@@ -175,6 +179,7 @@ export const assistantApi = {
             sources: event.sources ?? [],
             session_id: event.session_id,
             conversation_id: event.conversation_id,
+            approved: event.approved ?? null,
           };
         else outcome.error = event.detail;
       },
@@ -211,4 +216,17 @@ export const analyticsApi = {
   dashboard: async () => toDashboard(await api<unknown>('/analysis_dashboard', { method: 'POST' })),
   /** Unresolved questions and those flagged for HR review, newest first. */
   flagged: async () => toFlagged(await api<unknown>('/analysis/flagged')),
+};
+
+/** HR's approved answers (Pro and Max). */
+export const approvedAnswersApi = {
+  list: async () => (await api<{ answers: ApprovedAnswer[] }>('/approved-answers')).answers,
+  create: async (body: NewApprovedAnswer) =>
+    (await api<{ answer: ApprovedAnswer }>('/approved-answers', { method: 'POST', json: body })).answer,
+  update: async (id: string, changes: ApprovedAnswerChanges) =>
+    (await api<{ answer: ApprovedAnswer }>(`/approved-answers/${encodeURIComponent(id)}`, { method: 'PUT', json: changes })).answer,
+  remove: (id: string) => api<{ deleted: boolean }>(`/approved-answers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  /** Which approved answer an employee asking `question` would get; null when the assistant would answer itself. */
+  try: async (question: string) =>
+    (await api<{ match: ApprovedAnswerMatch | null }>('/approved-answers/try', { method: 'POST', json: { question } })).match,
 };

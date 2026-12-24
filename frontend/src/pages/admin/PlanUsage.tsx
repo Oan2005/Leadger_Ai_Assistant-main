@@ -104,6 +104,7 @@ function PlanTable({ plans, current }: { plans: PlanLimits[]; current: PlanKey }
     feature(t('CSV and PDF exports'), 'exports'),
     feature(t('Weekly HR report email'), 'weekly_report'),
     feature(t('Document review reminders'), 'review_reminders'),
+    feature(t('Approved answers'), 'approved_answers'),
   ];
   return (
     <Table>

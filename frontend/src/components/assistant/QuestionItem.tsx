@@ -9,8 +9,9 @@ import { RichText } from '@/components/assistant/RichText';
 import type { RecentActivity } from '@/lib/api/types';
 
 /** One question: who asked, when, the topic, how well the documents supported the answer, the question and
- * the assistant's answer (expandable). `flags` adds labels next to the support level. */
-export function QuestionItem({ item, flags }: { item: RecentActivity; flags?: ReactNode }) {
+ * the assistant's answer (expandable). `flags` adds labels next to the support level; `actions` sits under
+ * the answer. */
+export function QuestionItem({ item, flags, actions }: { item: RecentActivity; flags?: ReactNode; actions?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const answerId = useId();
   const name = item.employee || t('Former member');
@@ -61,9 +62,11 @@ export function QuestionItem({ item, flags }: { item: RecentActivity; flags?: Re
             >
               {open ? t('Hide answer') : t('Show full answer')}
             </button>
+            {actions}
           </div>
         </div>
       )}
+      {!item.answer && actions && <div className="mt-2 flex items-center gap-3 ps-11">{actions}</div>}
     </li>
   );
 }

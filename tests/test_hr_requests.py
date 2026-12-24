@@ -136,7 +136,7 @@ class ChatTurnIdTests(unittest.TestCase):
         self.pool = mock.MagicMock()
         docs = [{"text": "t", "document_id": "d", "chunk_index": 0, "retrieval_score": 0.7}]
         for p in [
-            mock.patch.object(chat, "_retrieve", side_effect=lambda q, *a: ("company-1", "user-1", docs, None, q)),
+            mock.patch.object(chat, "_retrieve", side_effect=lambda q, *a: ("company-1", "user-1", docs, None, q, None)),
             mock.patch.object(chat, "_analysis_pool", self.pool),
         ]:
             p.start()

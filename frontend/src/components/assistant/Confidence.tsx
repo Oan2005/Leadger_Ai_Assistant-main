@@ -1,5 +1,7 @@
 import { t } from '@/lib/i18n';
+import { BadgeCheck } from 'lucide-react';
 import { cn } from '@/lib/cn';
+import { formatDate } from '@/lib/format';
 import { Badge } from '@/components/ui/Badge';
 
 export interface ConfidenceLevel {
@@ -30,6 +32,20 @@ export function ConfidenceIndicator({ value }: { value: number }) {
       </span>
       <span className={cn('text-[12px] font-medium', text[c.tone])}>{c.label}</span>
       <span className="sr-only">. {c.hint}</span>
+    </span>
+  );
+}
+
+/** Shown instead of the confidence level when the answer is one HR wrote and approved. */
+export function ApprovedIndicator({ updatedAt }: { updatedAt: string | null }) {
+  const hint = updatedAt
+    ? t('Your HR team wrote this answer. Last updated {date}.', { date: formatDate(updatedAt) })
+    : t('Your HR team wrote this answer.');
+  return (
+    <span className="inline-flex items-center gap-1.5" title={hint}>
+      <BadgeCheck className="h-3.5 w-3.5 text-accent" aria-hidden />
+      <span className="text-[12px] font-medium text-accent">{t('Approved by HR')}</span>
+      <span className="sr-only">. {hint}</span>
     </span>
   );
 }

@@ -31,7 +31,7 @@ class ResponseTimeTests(unittest.TestCase):
 
         def slow_retrieve(question, *args):
             time.sleep(RETRIEVAL_S)
-            return "company-1", "user-1", self.docs, "cache-req", question
+            return "company-1", "user-1", self.docs, "cache-req", question, None
 
         for p in [
             mock.patch.object(chat, "_retrieve", side_effect=slow_retrieve),

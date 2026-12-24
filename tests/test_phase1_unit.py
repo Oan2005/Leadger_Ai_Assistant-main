@@ -340,7 +340,7 @@ class ChatRouteMalformedReplyTests(unittest.TestCase):
         })
         self.pool = mock.MagicMock()
         patches = [
-            mock.patch.object(chat, "_retrieve", side_effect=lambda q, *a: ("company-1", "user-1", DOCS, None, q)),
+            mock.patch.object(chat, "_retrieve", side_effect=lambda q, *a: ("company-1", "user-1", DOCS, None, q, None)),
             mock.patch.object(chat, "_analysis_pool", self.pool),
         ]
         for p in patches:

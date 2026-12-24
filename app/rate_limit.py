@@ -121,7 +121,9 @@ PASSWORD_RESET = [SlidingWindow(_env_int("PASSWORD_RESET_RATE_PER_HOUR", 5), HOU
 UPLOAD = [SlidingWindow(_env_int("UPLOAD_RATE_PER_HOUR", 30), HOUR)]
 HR_REQUEST = [SlidingWindow(_env_int("HR_REQUEST_RATE_PER_DAY", 20), DAY)]
 TEST_EMAIL = [SlidingWindow(_env_int("TEST_EMAIL_RATE_PER_HOUR", 5), HOUR)]
-ALL = CHAT + AUTH + PASSWORD_RESET + UPLOAD + HR_REQUEST + TEST_EMAIL
+# "Try a question" on the approved answers page: each try can cost an LLM check.
+ANSWER_CHECK = [SlidingWindow(_env_int("ANSWER_CHECK_RATE_PER_HOUR", 60), HOUR)]
+ALL = CHAT + AUTH + PASSWORD_RESET + UPLOAD + HR_REQUEST + TEST_EMAIL + ANSWER_CHECK
 
 
 def reset_all() -> None:
@@ -152,3 +154,7 @@ def limit_hr_request(current_user=Depends(get_current_user)):
 
 def limit_test_email(current_user=Depends(require_hr_admin)):
     _check(TEST_EMAIL, _user_key(current_user), "You've sent several test emails already.")
+
+
+def limit_answer_check(current_user=Depends(require_hr_admin)):
+    _check(ANSWER_CHECK, _user_key(current_user), "You've tried a lot of questions in a short time.")

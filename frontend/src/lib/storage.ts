@@ -1,6 +1,6 @@
 // Browser-local records for data the API cannot return (see README "Backend limitations").
 
-import type { AnswerSource } from '@/lib/api/types';
+import type { AnswerSource, ApprovedAnswerRef } from '@/lib/api/types';
 
 function readJson<T>(store: Storage | undefined, key: string, fallback: T): T {
   try {
@@ -43,6 +43,8 @@ export interface ChatMessage {
   conversation_id?: string;
   /** Set once the employee has sent this answer's question to HR. */
   hr_request_id?: string;
+  /** Set when the answer is one HR approved. */
+  approved?: ApprovedAnswerRef | null;
   error?: boolean;
   created_at: string;
 }

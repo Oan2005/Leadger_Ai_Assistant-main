@@ -22,9 +22,10 @@ POLICY_GAPS = "policy_gaps"  # missing-policy suggestions (app/routes/policy_gap
 EXPORTS = "exports"          # CSV exports and the printable PDF report (app/routes/exports_route.py)
 WEEKLY_REPORT = "weekly_report"        # weekly HR report email (app/notifications/)
 REVIEW_REMINDERS = "review_reminders"  # document review dates and reminder emails (app/notifications/)
-FEATURES = (POLICY_GAPS, EXPORTS, WEEKLY_REPORT, REVIEW_REMINDERS)
+APPROVED_ANSWERS = "approved_answers"  # HR's answers the assistant reuses (app/RAG/approved_answers.py)
+FEATURES = (POLICY_GAPS, EXPORTS, WEEKLY_REPORT, REVIEW_REMINDERS, APPROVED_ANSWERS)
 
-_PRO_FEATURES = frozenset({POLICY_GAPS, EXPORTS, WEEKLY_REPORT, REVIEW_REMINDERS})
+_PRO_FEATURES = frozenset({POLICY_GAPS, EXPORTS, WEEKLY_REPORT, REVIEW_REMINDERS, APPROVED_ANSWERS})
 
 
 @dataclass(frozen=True)

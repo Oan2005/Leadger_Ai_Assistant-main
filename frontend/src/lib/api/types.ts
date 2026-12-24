@@ -125,7 +125,7 @@ export interface DocumentReview {
 
 export type PlanKey = 'free' | 'pro' | 'max';
 /** What a plan unlocks beyond its limits (app/plans.py FEATURES). */
-export type PlanFeature = 'policy_gaps' | 'exports' | 'weekly_report' | 'review_reminders';
+export type PlanFeature = 'policy_gaps' | 'exports' | 'weekly_report' | 'review_reminders' | 'approved_answers';
 
 /** A plan's limits (app/plans.py). `members: null` is unlimited. */
 export interface PlanLimits {
@@ -199,7 +199,12 @@ export interface ChatResponse {
   session_id: string;
   /** This turn's id: pass it when sending the question to HR. */
   conversation_id?: string;
+  /** Set when the answer is one HR approved, given as written instead of generated. */
+  approved?: ApprovedAnswerRef | null;
 }
+
+/** Which approved answer a chat reply is, and when HR last changed it. */
+export interface ApprovedAnswerRef { answer_id: string; updated_at: string | null }
 
 /* ---------- HR requests (app/routes/hr_requests_route.py) ---------- */
 
@@ -223,6 +228,8 @@ export interface HrQueueItem extends HrRequest {
   handled_by_name: string | null;
   assistant_answer: string | null;
   assistant_confidence: number | null;
+  /** The approved answer made from this request's reply, if there is one. */
+  approved_answer_id?: string | null;
 }
 
 /** A previous question and its answer, sent so the assistant understands follow-up questions. */
@@ -266,6 +273,8 @@ export interface FlaggedQuestion extends RecentActivity {
   unresolved: boolean;
   needs_hr_review: boolean;
   missing_document: boolean;
+  /** The approved answer written for this question, if there is one. */
+  approved_answer_id: string | null;
 }
 export interface FlaggedData { questions: FlaggedQuestion[]; limit: number | null }
 export interface DashboardData extends CompanyAnalytics { recentActivity: RecentActivity[] }
@@ -296,4 +305,46 @@ export interface WeeklyReportPreview {
   html: string;
   first_day: string;
   last_day: string;
+}
+
+/* ---------- Approved answers (app/routes/approved_answers_route.py) ---------- */
+
+/** An answer HR wrote once, given as written to every question in `questions` (and close rewordings). */
+export interface ApprovedAnswer {
+  answer_id: string;
+  /** Worked out from the answer; questions must be in the same language. */
+  language: 'en' | 'ar';
+  answer: string;
+  /** Off: kept, but not given to employees. */
+  active: boolean;
+  questions: string[];
+  source_conversation_id: string | null;
+  source_request_id: string | null;
+  created_at: string;
+  updated_at: string;
+  /** How many times employees got this answer, and when last. */
+  use_count: number;
+  last_used_at: string | null;
+  /** Names; null once the person has left. */
+  created_by: string | null;
+  updated_by: string | null;
+}
+
+export interface NewApprovedAnswer {
+  questions: string[];
+  answer: string;
+  source_conversation_id?: string | null;
+  source_request_id?: string | null;
+}
+
+export interface ApprovedAnswerChanges { questions?: string[]; answer?: string; active?: boolean }
+
+/** POST /approved-answers/try: the answer an employee asking the question would get. */
+export interface ApprovedAnswerMatch {
+  answer_id: string;
+  /** exact: one of the approved questions; close: a rewording the check judged to ask the same thing. */
+  kind: 'exact' | 'close';
+  similarity: number;
+  questions: string[];
+  answer: string;
 }

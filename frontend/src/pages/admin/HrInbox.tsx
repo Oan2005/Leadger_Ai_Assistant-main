@@ -1,8 +1,8 @@
 import { t } from '@/lib/i18n';
 import { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Inbox } from 'lucide-react';
-import { qk, useHrQueue } from '@/lib/queries';
+import { BadgeCheck, Inbox } from 'lucide-react';
+import { qk, useHasFeature, useHrQueue } from '@/lib/queries';
 import { hrRequestsApi } from '@/lib/api/services';
 import { ApiError, errorMessage } from '@/lib/api/client';
 import type { HrQueueItem, HrRequestStatus } from '@/lib/api/types';
@@ -16,12 +16,13 @@ import { Button } from '@/components/ui/Button';
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/Feedback';
 import { useToast } from '@/components/ui/Toast';
 import { HR_STATUS } from '@/pages/MyHrRequests';
+import { ApprovedAnswerDialog, ApprovedAnswerLink, type ApprovedAnswerDraft } from '@/components/ApprovedAnswerDialog';
 
 type Filter = 'all' | HrRequestStatus;
 const FILTERS: Filter[] = ['open', 'answered', 'closed', 'all'];
 const FILTER_LABEL: Record<Filter, string> = { open: /* i18n */ 'Open', answered: /* i18n */ 'Answered', closed: /* i18n */ 'Closed', all: /* i18n */ 'All' };
 
-function RequestItem({ item }: { item: HrQueueItem }) {
+function RequestItem({ item, onReuse }: { item: HrQueueItem; onReuse?: (draft: ApprovedAnswerDraft) => void }) {
   const toast = useToast();
   const qc = useQueryClient();
   const [reply, setReply] = useState('');
@@ -109,6 +110,24 @@ function RequestItem({ item }: { item: HrQueueItem }) {
               {item.hr_reply}
             </p>
           )}
+          {item.status === 'answered' && item.hr_reply && (item.approved_answer_id || onReuse) && (
+            <div className="mt-2.5">
+              {item.approved_answer_id ? (
+                <ApprovedAnswerLink answerId={item.approved_answer_id} />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onReuse?.({ questions: [item.question], answer: item.hr_reply ?? '', source_request_id: item.request_id })
+                  }
+                  className="inline-flex items-center gap-1 text-[12.5px] font-medium text-primary underline-offset-4 hover:underline"
+                >
+                  <BadgeCheck className="h-3.5 w-3.5" aria-hidden />
+                  {t('Reuse as approved answer')}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
     </Card>
@@ -117,6 +136,8 @@ function RequestItem({ item }: { item: HrQueueItem }) {
 
 export default function HrInbox() {
   const queue = useHrQueue();
+  const canApprove = useHasFeature('approved_answers') === true;
+  const [draft, setDraft] = useState<ApprovedAnswerDraft | null>(null);
   const [filter, setFilter] = useState<Filter>('open');
 
   const items = useMemo(() => queue.data?.requests ?? [], [queue.data]);
@@ -182,10 +203,11 @@ export default function HrInbox() {
       ) : (
         <div className="space-y-3">
           {shown.map((item) => (
-            <RequestItem key={item.request_id} item={item} />
+            <RequestItem key={item.request_id} item={item} onReuse={canApprove ? setDraft : undefined} />
           ))}
         </div>
       )}
+      <ApprovedAnswerDialog open={draft !== null} onOpenChange={(o) => !o && setDraft(null)} draft={draft} />
     </div>
   );
 }

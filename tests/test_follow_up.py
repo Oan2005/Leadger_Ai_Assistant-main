@@ -93,7 +93,7 @@ class RetrieveTests(unittest.TestCase):
 
     def test_a_follow_up_is_searched_and_cached_as_its_standalone_question(self):
         prefetched = Future()
-        (_, _, _, cache_request, search_question), _ = self.retrieve(
+        (_, _, _, cache_request, search_question, _), _ = self.retrieve(
             "is it paid?", HISTORY, "Is maternity leave paid?", prefetched)
         self.assertEqual(search_question, "Is maternity leave paid?")
         self.assertEqual(self.searched, ["Is maternity leave paid?"])
@@ -103,19 +103,19 @@ class RetrieveTests(unittest.TestCase):
 
     def test_the_reply_language_scope_comes_from_the_question_as_typed(self):
         arabic = "هل هي مدفوعة الأجر؟"
-        (_, _, _, cache_request, _), _ = self.retrieve(arabic, HISTORY, "Is maternity leave paid?")
-        (_, _, _, english_request, _), _ = self.retrieve("is it paid?", HISTORY, "Is maternity leave paid?")
+        (_, _, _, cache_request, _, _), _ = self.retrieve(arabic, HISTORY, "Is maternity leave paid?")
+        (_, _, _, english_request, _, _), _ = self.retrieve("is it paid?", HISTORY, "Is maternity leave paid?")
         self.assertNotEqual(cache_request.cache_key, english_request.cache_key)
 
     def test_greetings_skip_the_rewrite(self):
-        (_, _, _, _, search_question), rewrite = self.retrieve("thanks!", HISTORY, "unused")
+        (_, _, _, _, search_question, _), rewrite = self.retrieve("thanks!", HISTORY, "unused")
         rewrite.assert_not_called()
         self.assertEqual(search_question, "thanks!")
 
     def test_without_history_the_prefetched_embedding_is_used(self):
         prefetched = Future()
         prefetched.set_result(np.zeros(4, dtype=np.float32))
-        (_, _, _, _, search_question), rewrite = self.retrieve("is it paid?", None, "unused", prefetched)
+        (_, _, _, _, search_question, _), rewrite = self.retrieve("is it paid?", None, "unused", prefetched)
         rewrite.assert_not_called()
         self.assertEqual(search_question, "is it paid?")
         self.assertEqual(self.encoded, [])
@@ -133,7 +133,7 @@ class RouteTests(unittest.TestCase):
         def retrieve(question, user, vector, history):
             self.retrieve_calls.append(history)
             rewritten = "Is maternity leave paid?" if history else question
-            return "company-1", "user-1", DOCS, None, rewritten
+            return "company-1", "user-1", DOCS, None, rewritten, None
 
         for p in [
             mock.patch.object(chat, "_retrieve", side_effect=retrieve),

@@ -44,7 +44,7 @@ class PlanFeatureTests(unittest.TestCase):
     def test_catalogue_lists_features_in_a_stable_order(self):
         catalogue = {p["key"]: p for p in plans.plan_catalogue()}
         self.assertEqual(catalogue["free"]["features"], [])
-        self.assertEqual(catalogue["pro"]["features"], ["policy_gaps", "exports", "weekly_report", "review_reminders"])
+        self.assertEqual(catalogue["pro"]["features"], ["policy_gaps", "exports", "weekly_report", "review_reminders", "approved_answers"])
 
 
 class EnsureFeatureTests(unittest.TestCase):
@@ -246,7 +246,7 @@ class CompanyPlanRouteTests(RouteTestCase):
 
     def test_hr_can_see_what_the_plan_includes(self):
         self.assertEqual(self.client.get("/company/plan").json(),
-                         {"plan": "pro", "plan_name": "Pro", "features": ["policy_gaps", "exports", "weekly_report", "review_reminders"]})
+                         {"plan": "pro", "plan_name": "Pro", "features": ["policy_gaps", "exports", "weekly_report", "review_reminders", "approved_answers"]})
         self.plan = "free"
         self.assertEqual(self.client.get("/company/plan").json()["features"], [])
 

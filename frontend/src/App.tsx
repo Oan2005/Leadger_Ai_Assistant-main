@@ -24,6 +24,7 @@ const Flagged = lazy(() => import('@/pages/admin/Flagged'));
 const HrInbox = lazy(() => import('@/pages/admin/HrInbox'));
 const PlanUsage = lazy(() => import('@/pages/admin/PlanUsage'));
 const PolicyGaps = lazy(() => import('@/pages/admin/PolicyGaps'));
+const ApprovedAnswers = lazy(() => import('@/pages/admin/ApprovedAnswers'));
 const AnalyticsReport = lazy(() => import('@/pages/reports/AnalyticsReport'));
 
 function PageFallback() {
@@ -87,6 +88,7 @@ const router = createBrowserRouter([
                   { path: '/flagged', element: <Flagged /> },
                   { path: '/hr-inbox', element: <HrInbox /> },
                   { path: '/policy-gaps', element: <PolicyGaps /> },
+                  { path: '/approved-answers', element: <ApprovedAnswers /> },
                 ],
               },
               {

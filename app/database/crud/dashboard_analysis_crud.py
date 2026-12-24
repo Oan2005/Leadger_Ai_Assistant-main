@@ -23,7 +23,11 @@ def get_flagged_questions(company_id: str) -> dict:
                     c.confidence,
                     ca.resolved,
                     ca.needs_hr_review,
-                    ca.missing_document
+                    ca.missing_document,
+                    -- The approved answer HR wrote from this question, if any (migration 011).
+                    (SELECT aa.answer_id FROM approved_answers aa
+                     WHERE aa.company_id = c.company_id AND aa.source_conversation_id = c.conversation_id
+                     ORDER BY aa.created_at LIMIT 1) AS approved_answer_id
                 FROM conversation_analysis ca
                 JOIN conversations c ON c.conversation_id = ca.conversation_id
                 LEFT JOIN users u ON u.user_id = c.user_id AND u.company_id = c.company_id
@@ -50,9 +54,10 @@ def get_flagged_questions(company_id: str) -> dict:
                 "unresolved": resolved is False,
                 "needs_hr_review": needs_hr_review is True,
                 "missing_document": missing_document,
+                "approved_answer_id": str(approved_answer_id) if approved_answer_id else None,
             }
             for (conv_id, full_name, role, topic, created_at, question, answer, confidence,
-                 resolved, needs_hr_review, missing_document) in rows
+                 resolved, needs_hr_review, missing_document, approved_answer_id) in rows
         ],
     }
 

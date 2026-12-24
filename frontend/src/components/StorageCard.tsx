@@ -51,7 +51,11 @@ export function StorageCard({ className }: { className?: string }) {
                 <dd className="mt-0.5 font-medium text-ink tabular">{data.remaining !== null ? formatNumber(data.remaining) : '—'}</dd>
               </div>
             </dl>
-            {data.limit !== null && <p className="mt-3 text-2xs text-ink-3">Plan limit: {formatNumber(data.limit)} chunks. Uploads that would exceed it are rejected.</p>}
+            {data.limit !== null && (
+              <p className="mt-3 text-2xs text-ink-3">
+                {t('Plan limit: {n} chunks. Uploads that would go over it are refused.', { n: formatNumber(data.limit) })}
+              </p>
+            )}
             {data.used === 0 && (
               <p className="mt-3 flex items-center gap-1.5 text-[12.5px] text-ink-3">
                 <Database className="h-3.5 w-3.5" aria-hidden /> {t('Nothing indexed yet — upload your first document.')}

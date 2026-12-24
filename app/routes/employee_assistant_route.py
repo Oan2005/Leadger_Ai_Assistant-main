@@ -32,6 +32,7 @@ from ..database.crud.company_crud import get_namespace_by_company_id
 from ..database.crud.conversation_crud import create_conversation
 from ..database.crud.conversation_document_crud import create_documents_from_pinecone
 from ..database.crud.users_crud import get_user_by_id
+from ..usage_limits import reserve_question
 
 logger = logging.getLogger(__name__)
 
@@ -285,20 +286,26 @@ def employee_chat(
         return {"answer": answer, "confidence": confidence, "sources": [], "session_id": session_id,
                 "conversation_id": conversation_id, "cached": False}
 
-    hit = _serve_from_cache(cache_request, company_id, session_id, user_id, question, docs, started,
-                           conversation_id)
-    if hit:
-        return {"answer": hit.answer, "confidence": hit.confidence, "sources": hit.sources,
-                "session_id": session_id, "conversation_id": conversation_id, "cached": True}
-
-    chat_response = LLM_response(employee_question=search_question, docs=docs, language=language)
-    response_time_ms = _elapsed_ms(started)
-
+    # Counts against the company's daily limit (429 when used up); given back if the answer fails.
+    reservation = reserve_question(company_id)
     try:
-        llm_response = parse_llm_answer(chat_response["response"], doc_count=len(docs))
-    except MalformedLLMResponse as e:
-        logger.warning("Unusable LLM reply for session %s (%s, model %s)", session_id, e, chat_response.get("model"))
-        raise HTTPException(status_code=502, detail=_UNREADABLE_ANSWERS[language])
+        hit = _serve_from_cache(cache_request, company_id, session_id, user_id, question, docs, started,
+                               conversation_id)
+        if hit:
+            return {"answer": hit.answer, "confidence": hit.confidence, "sources": hit.sources,
+                    "session_id": session_id, "conversation_id": conversation_id, "cached": True}
+
+        chat_response = LLM_response(employee_question=search_question, docs=docs, language=language)
+        response_time_ms = _elapsed_ms(started)
+
+        try:
+            llm_response = parse_llm_answer(chat_response["response"], doc_count=len(docs))
+        except MalformedLLMResponse as e:
+            logger.warning("Unusable LLM reply for session %s (%s, model %s)", session_id, e, chat_response.get("model"))
+            raise HTTPException(status_code=502, detail=_UNREADABLE_ANSWERS[language])
+    except Exception:
+        reservation.release()
+        raise
     answer = llm_response["answer"]
     confidence = answer_confidence.blended_confidence(llm_response["confidence"], docs)
     sources = cited_sources(llm_response["sources"], docs, answer)
@@ -338,9 +345,12 @@ def employee_chat_stream(
         question, current_user, question_vector, context.history if context else None,
     )
     language = reply_language(question)  # the employee's language, also for a rewritten follow-up
+    canned = _reply_without_llm(question, docs)
+    # Counted before the response starts, so a used-up daily limit is a plain 429 rather than an
+    # event inside a 200 stream. Given back if the answer fails.
+    reservation = None if canned else reserve_question(company_id)
 
     def events():
-        canned = _reply_without_llm(question, docs)
         if canned:
             answer, confidence = canned
             _analysis_pool.submit(
@@ -370,6 +380,7 @@ def employee_chat_stream(
                     result = payload
         except Exception:
             logger.exception("Streaming answer failed for session %s", session_id)
+            reservation.release()
             yield _sse({"type": "error", "detail": _STREAM_ERRORS[language]})
             return
         # Until the whole answer has streamed: what the employee waited for a complete answer.

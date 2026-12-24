@@ -1,22 +1,20 @@
 import { t, tn, tNodes } from '@/lib/i18n';
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Archive, ArchiveRestore, CheckCircle2, Copy, FileText, FileUp, Loader2, RefreshCw, Search, Trash2, UploadCloud, XCircle } from 'lucide-react';
+import { AlertTriangle, Archive, ArchiveRestore, CheckCircle2, FileText, FileUp, Loader2, RefreshCw, Search, Trash2, UploadCloud, XCircle } from 'lucide-react';
 import { cn } from '@/lib/cn';
-import { useCurrentUser } from '@/lib/auth/AuthProvider';
 import { documentsApi } from '@/lib/api/services';
 import { ApiError, errorMessage } from '@/lib/api/client';
-import type { DuplicateUploadDetail } from '@/lib/api/types';
-import { uploadLog, type LoggedDocument } from '@/lib/storage';
-import { qk } from '@/lib/queries';
-import { fileExtension, formatBytes, formatDate, formatNumber, formatRelative } from '@/lib/format';
+import type { CompanyDocument, DuplicateUploadDetail } from '@/lib/api/types';
+import { qk, useDocuments } from '@/lib/queries';
+import { fileExtension, formatBytes, formatDate, formatNumber, humanize } from '@/lib/format';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { StorageCard } from '@/components/StorageCard';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Alert, EmptyState } from '@/components/ui/Feedback';
-import { Field, Input } from '@/components/ui/Field';
+import { Alert, EmptyState, ErrorState, Skeleton } from '@/components/ui/Feedback';
+import { Input } from '@/components/ui/Field';
 import { ConfirmDialog } from '@/components/ui/Dialog';
 import { Pagination, Table, Td, Th, THead, Tr } from '@/components/ui/Table';
 import { useToast } from '@/components/ui/Toast';
@@ -137,34 +135,27 @@ function UploadRow({ item, onDismiss, onReplace }: { item: QueueItem; onDismiss:
   );
 }
 
-type Action = { kind: 'archive' | 'unarchive' | 'delete'; doc: Pick<LoggedDocument, 'document_id' | 'filename'> };
+type Action = { kind: 'archive' | 'unarchive' | 'delete'; doc: Pick<CompanyDocument, 'document_id' | 'filename'> };
 
 export default function Documents() {
-  const { user } = useCurrentUser();
   const toast = useToast();
   const qc = useQueryClient();
-  const [docs, setDocs] = useState<LoggedDocument[]>(() => uploadLog.list(user.company_id));
+  const documents = useDocuments();
+  const docs = useMemo(() => documents.data ?? [], [documents.data]);
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [dragging, setDragging] = useState(false);
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
   const [action, setAction] = useState<Action | null>(null);
   const [busyAction, setBusyAction] = useState(false);
-  const [manualId, setManualId] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
   const working = useRef(false);
 
-  const saveDocs = useCallback(
-    (fn: (d: LoggedDocument[]) => LoggedDocument[]) =>
-      setDocs((prev) => {
-        const next = fn(prev);
-        uploadLog.save(user.company_id, next);
-        return next;
-      }),
-    [user.company_id],
-  );
-
   const patch = (key: string, p: Partial<QueueItem>) => setQueue((q) => q.map((i) => (i.key === key ? { ...i, ...p } : i)));
+  // Uploads and actions change the list, the storage used and the plan usage page.
+  const refresh = () => {
+    for (const queryKey of [qk.documents, qk.storage, qk.usage]) void qc.invalidateQueries({ queryKey });
+  };
 
   // Uploads run one at a time: each request blocks while the server extracts and embeds the file.
   useEffect(() => {
@@ -177,13 +168,7 @@ export default function Documents() {
       .upload(next.file, (f) => patch(next.key, f >= 1 ? { phase: 'processing', progress: 1 } : { progress: f }), next.replace)
       .then((res) => {
         patch(next.key, { phase: 'done', chunks: res.total_chunks, version: res.version });
-        const now = new Date().toISOString();
-        // A replacement retires the old version, so it leaves this browser's list too.
-        saveDocs((d) => [
-          { document_id: res.document_id, filename: res.filename, total_chunks: res.total_chunks, uploaded_at: now, state: 'ready', state_changed_at: now },
-          ...d.filter((x) => x.document_id !== res.document_id && x.document_id !== res.replaced_document_id),
-        ]);
-        void qc.invalidateQueries({ queryKey: qk.storage });
+        refresh();
         if (res.replaced_document_id)
           toast.success(t('Document replaced (version {version})', { version: res.version }), t('{file} now answers from the new file.', { file: res.filename }));
         else toast.success('Document indexed', t('{file} is now available to the assistant.', { file: res.filename }));
@@ -203,7 +188,7 @@ export default function Documents() {
         working.current = false;
         setQueue((q) => [...q]);
       });
-  }, [queue, qc, saveDocs, toast]);
+  }, [queue, qc, toast]);
 
   function addFiles(list: FileList | null) {
     if (!list?.length) return;
@@ -227,13 +212,9 @@ export default function Documents() {
     try {
       const fn = kind === 'archive' ? documentsApi.archive : kind === 'unarchive' ? documentsApi.unarchive : documentsApi.remove;
       const res = await fn(doc.document_id);
-      const now = new Date().toISOString();
-      if (kind === 'delete') saveDocs((d) => d.filter((x) => x.document_id !== doc.document_id));
-      else saveDocs((d) => d.map((x) => (x.document_id === doc.document_id ? { ...x, state: kind === 'archive' ? 'archived' : 'ready', state_changed_at: now } : x)));
-      if (kind === 'delete') void qc.invalidateQueries({ queryKey: qk.storage });
+      refresh();
       toast.success(res.message || 'Done', doc.filename);
       setAction(null);
-      setManualId('');
     } catch (err) {
       toast.error(kind === 'delete' ? t('Couldn’t delete document') : kind === 'archive' ? t('Couldn’t archive document') : t('Couldn’t restore document'), errorMessage(err));
     } finally {
@@ -243,29 +224,13 @@ export default function Documents() {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return q ? docs.filter((d) => d.filename.toLowerCase().includes(q) || d.document_id.includes(q)) : docs;
+    return q ? docs.filter((d) => d.filename.toLowerCase().includes(q)) : docs;
   }, [docs, query]);
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, pageCount - 1);
   const rows = filtered.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
   const activeUploads = queue.some((i) => i.phase === 'uploading' || i.phase === 'processing' || i.phase === 'queued');
 
-  function submitManual(e: FormEvent, kind: Action['kind']) {
-    e.preventDefault();
-    const id = manualId.trim();
-    if (!id) return;
-    const known = docs.find((d) => d.document_id === id);
-    setAction({ kind, doc: { document_id: id, filename: known?.filename ?? t('Document {id}…', { id: id.slice(0, 8) }) } });
-  }
-
-  const copy = async (id: string) => {
-    try {
-      await navigator.clipboard.writeText(id);
-      toast.info('Document ID copied');
-    } catch {
-      /* blocked */
-    }
-  };
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -345,9 +310,9 @@ export default function Documents() {
 
       <Card className="mt-6">
         <CardHeader
-          eyebrow={t('Upload log')}
-          title={t('Documents uploaded from this browser')}
-          description={t('Leadger’s API doesn’t list a company’s documents yet, so this log keeps the documents you upload here, with the status of your last action.')}
+          eyebrow={t('Knowledge base')}
+          title={t('Your documents')}
+          description={t('Every document your company has uploaded. Archived documents no longer inform answers until you restore them.')}
           actions={
             docs.length > 0 && (
               <div className="relative">
@@ -358,7 +323,7 @@ export default function Documents() {
                     setQuery(e.target.value);
                     setPage(0);
                   }}
-                  placeholder={t('Search by name or ID')}
+                  placeholder={t('Search by name')}
                   aria-label={t('Search documents')}
                   className="h-9 w-56 ps-9"
                 />
@@ -367,11 +332,19 @@ export default function Documents() {
           }
         />
         <div className="mt-4">
-          {docs.length === 0 ? (
+          {documents.isPending ? (
+            <div className="space-y-3 px-5 pb-5">
+              {[0, 1, 2].map((i) => (
+                <Skeleton key={i} className="h-10 w-full" />
+              ))}
+            </div>
+          ) : documents.isError ? (
+            <ErrorState className="py-8" message={errorMessage(documents.error)} onRetry={() => void documents.refetch()} />
+          ) : docs.length === 0 ? (
             <EmptyState
               icon={FileText}
-              title={t('No uploads from this browser yet')}
-              description={t('Documents you upload here will appear in this list so you can archive or delete them later.')}
+              title={t('No documents yet')}
+              description={t('Upload your handbooks and policies so the assistant can answer from them.')}
               action={
                 <Button variant="secondary" icon={<FileUp className="h-4 w-4" />} onClick={() => fileInput.current?.click()}>
                   {t('Upload a document')}
@@ -404,32 +377,36 @@ export default function Documents() {
                             <p className="max-w-[260px] truncate font-medium text-ink" title={d.filename}>
                               {d.filename}
                             </p>
-                            <button onClick={() => void copy(d.document_id)} className="group inline-flex items-center gap-1 font-mono text-2xs text-ink-3 hover:text-ink" title={t('Copy document ID')}>
-                              {d.document_id.slice(0, 8)}…
-                              <Copy className="h-3 w-3 opacity-0 group-hover:opacity-100" aria-hidden />
-                            </button>
+                            <p className="text-2xs text-ink-3">
+                              {t('Version {version}', { version: d.version })}
+                              {d.uploaded_by && <> · {t('by {name}', { name: d.uploaded_by })}</>}
+                            </p>
                           </div>
                         </div>
                       </Td>
                       <Td className="hidden whitespace-nowrap md:table-cell">{formatDate(d.uploaded_at)}</Td>
                       <Td className="hidden text-end tabular sm:table-cell">{formatNumber(d.total_chunks)}</Td>
                       <Td>
-                        <span title={t('Last changed {when}', { when: formatRelative(d.state_changed_at) })}>
-                          {d.state === 'ready' ? <Badge tone="accent" dot>{t('Ready')}</Badge> : <Badge tone="neutral" dot>{t('Archived')}</Badge>}
-                        </span>
+                        {d.status === 'ready' ? (
+                          <Badge tone="accent" dot>{t('Ready')}</Badge>
+                        ) : d.status === 'archived' ? (
+                          <Badge tone="neutral" dot>{t('Archived')}</Badge>
+                        ) : (
+                          <Badge tone="neutral">{humanize(d.status)}</Badge>
+                        )}
                       </Td>
                       <Td className="text-end">
                         <div className="flex justify-end gap-1">
-                          {d.state === 'ready' ? (
-                            <Button variant="ghost" size="sm" icon={<Archive className="h-3.5 w-3.5" />} onClick={() => setAction({ kind: 'archive', doc: d })}>
-                              <span className="hidden lg:inline">{t('Archive')}</span>
-                            </Button>
-                          ) : (
+                          {d.status === 'archived' ? (
                             <Button variant="ghost" size="sm" icon={<ArchiveRestore className="h-3.5 w-3.5" />} onClick={() => setAction({ kind: 'unarchive', doc: d })}>
                               <span className="hidden lg:inline">{t('Restore')}</span>
                             </Button>
+                          ) : (
+                            <Button variant="ghost" size="sm" icon={<Archive className="h-3.5 w-3.5" />} onClick={() => setAction({ kind: 'archive', doc: d })}>
+                              <span className="hidden lg:inline">{t('Archive')}</span>
+                            </Button>
                           )}
-                          <Button variant="danger-ghost" size="sm" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => setAction({ kind: 'delete', doc: d })} aria-label={`Delete ${d.filename}`}>
+                          <Button variant="danger-ghost" size="sm" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => setAction({ kind: 'delete', doc: d })} aria-label={t('Delete {file}', { file: d.filename })}>
                             <span className="hidden lg:inline">{t('Delete')}</span>
                           </Button>
                         </div>
@@ -444,32 +421,8 @@ export default function Documents() {
         </div>
       </Card>
 
-      <Card className="mt-6">
-        <CardHeader
-          eyebrow={t('By document ID')}
-          title={t('Manage a document uploaded elsewhere')}
-          description={t('Uploaded from another browser or by another admin? Paste its document ID to archive, restore or delete it.')}
-        />
-        <form className="flex flex-col gap-3 px-5 pb-5 pt-4 sm:flex-row sm:items-end" onSubmit={(e) => submitManual(e, 'archive')}>
-          <Field label={t('Document ID')} className="flex-1">
-            {(p) => <Input {...p} value={manualId} onChange={(e) => setManualId(e.target.value)} placeholder={t('e.g. 7fc638cd-2ec1-4a83-9ef1-db4dfed2747b')} className="font-mono text-[13px]" spellCheck={false} />}
-          </Field>
-          <div className="flex gap-2">
-            <Button type="submit" variant="secondary" disabled={!manualId.trim()} icon={<Archive className="h-4 w-4" />}>
-              {t('Archive')}
-            </Button>
-            <Button variant="secondary" disabled={!manualId.trim()} icon={<ArchiveRestore className="h-4 w-4" />} onClick={(e) => submitManual(e, 'unarchive')}>
-              {t('Restore')}
-            </Button>
-            <Button variant="danger-ghost" disabled={!manualId.trim()} icon={<Trash2 className="h-4 w-4" />} onClick={(e) => submitManual(e, 'delete')}>
-              {t('Delete')}
-            </Button>
-          </div>
-        </form>
-      </Card>
-
       <Alert tone="info" className="mt-6" title={t('About archiving')}>
-        {t('Archiving marks a document as archived in your knowledge base and can be undone at any time. The assistant’s search does not yet exclude archived documents, so delete a document if it must stop informing answers.')}
+        {t('Archiving takes a document out of the assistant’s answers without deleting it, and can be undone at any time. Archived documents still count toward your storage; delete a document to remove it for good.')}
       </Alert>
 
       <ConfirmDialog
@@ -485,11 +438,11 @@ export default function Documents() {
             </>
           ) : action?.kind === 'archive' ? (
             <>
-              {tNodes('{file} will be marked as archived. You can restore it later.', { file: <strong className="font-medium text-ink">{action?.doc.filename}</strong> })}
+              {tNodes('{file} will stop informing the assistant’s answers. You can restore it later.', { file: <strong className="font-medium text-ink">{action?.doc.filename}</strong> })}
             </>
           ) : (
             <>
-              {tNodes('{file} will be marked as ready again.', { file: <strong className="font-medium text-ink">{action?.doc.filename}</strong> })}
+              {tNodes('{file} will inform the assistant’s answers again.', { file: <strong className="font-medium text-ink">{action?.doc.filename}</strong> })}
             </>
           )
         }

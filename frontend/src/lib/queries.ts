@@ -1,8 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { analyticsApi, companyApi, documentsApi, hrRequestsApi, invitationsApi, peopleApi } from './api/services';
+import { analyticsApi, companyApi, documentsApi, hrRequestsApi, invitationsApi, peopleApi, planApi } from './api/services';
 
 export const qk = {
   storage: ['storage'] as const,
+  documents: ['documents'] as const,
+  usage: ['usage'] as const,
   people: ['people'] as const,
   invitations: ['invitations'] as const,
   namespace: ['namespace'] as const,
@@ -15,6 +17,10 @@ export const qk = {
 
 export const useStorage = (enabled = true) =>
   useQuery({ queryKey: qk.storage, queryFn: documentsApi.storage, enabled, staleTime: 60_000, retry: 1 });
+
+export const useDocuments = () => useQuery({ queryKey: qk.documents, queryFn: documentsApi.list, staleTime: 30_000 });
+
+export const useUsage = () => useQuery({ queryKey: qk.usage, queryFn: planApi.usage, staleTime: 30_000, retry: 1 });
 
 export const usePeople = (enabled = true) =>
   useQuery({ queryKey: qk.people, queryFn: peopleApi.list, enabled, staleTime: 30_000 });

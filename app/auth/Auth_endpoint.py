@@ -22,6 +22,7 @@ from app.auth.auth_exceptions import (
 InvalidCredentialsError
 )
 from supabase_auth.errors import AuthApiError
+from app.usage_limits import ensure_room_to_join
 
 logger = logging.getLogger(__name__)
 auth_router: APIRouter = APIRouter(tags=["auth"])
@@ -59,6 +60,8 @@ def sign_up_invited(data: InvitedSignupRequest):
         # 1-3. The invitation must exist and still be pending: not used, revoked or expired
         invitation = require_usable_invitation(data.token)
         hashed_token = invitation["token_hash"]
+        # Before any account is created: the company may have shrunk its plan since the invitation.
+        ensure_room_to_join(invitation["company_id"])
 
         # 4. Email comes ONLY from invitation
         email = invitation["email"]

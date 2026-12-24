@@ -1,5 +1,6 @@
 import { t } from '@/lib/i18n';
 import { tokenStore } from '@/lib/auth/tokens';
+import { formatDate, formatNumber } from '@/lib/format';
 import type { RefreshResponse } from './types';
 
 export class ApiError extends Error {
@@ -38,6 +39,31 @@ function tooManyRequests(retryAfter: string | null): string {
   if (seconds < 90) return t('Too many requests. Please try again in {n} seconds.', { n: Math.ceil(seconds) });
   if (seconds < 5400) return t('Too many requests. Please try again in {n} minutes.', { n: Math.ceil(seconds / 60) });
   return t('Too many requests. Please try again in {n} hours.', { n: Math.ceil(seconds / 3600) });
+}
+
+/** Plan limits (app/usage_limits.py) carry a code, so the message can be shown in the user's language. */
+function planLimitMessage(body: unknown): string | null {
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return null;
+  const { code, limit, resets_at } = detail as { code?: unknown; limit?: unknown; resets_at?: unknown };
+  const n = typeof limit === 'number' ? formatNumber(limit) : null;
+  switch (code) {
+    case 'daily_question_limit': {
+      const at = typeof resets_at === 'string' ? formatDate(resets_at, { timeStyle: 'short' }) : '';
+      if (n && at) return t('Your company has used all {n} questions for today. Questions open again at {time}.', { n, time: at });
+      return t('Your company has used all its questions for today. Please try again tomorrow.');
+    }
+    case 'member_limit':
+      return n
+        ? t('Your plan allows {n} members, including pending invitations. Revoke an invitation or remove someone to invite more.', { n })
+        : t('Your plan’s member limit has been reached.');
+    case 'workspace_full':
+      return t('This workspace has reached its member limit. Ask your administrator to make room, then open the invitation again.');
+    case 'storage_limit':
+      return t('This upload would go over your plan’s storage limit. Delete documents you no longer need to make room.');
+    default:
+      return null;
+  }
 }
 
 function messageFrom(body: unknown, status: number): string {
@@ -133,7 +159,8 @@ async function request(path: string, opts: RequestOptions): Promise<Response> {
   if (!res.ok) {
     const body = await parseBody(res);
     if (res.status === 401 && auth) tokenStore.notifyExpired();
-    const message = res.status === 429 ? tooManyRequests(res.headers.get('Retry-After')) : messageFrom(body, res.status);
+    const message =
+      planLimitMessage(body) ?? (res.status === 429 ? tooManyRequests(res.headers.get('Retry-After')) : messageFrom(body, res.status));
     throw new ApiError(res.status, message, body);
   }
   return res;
@@ -209,7 +236,8 @@ export function uploadFile<T>(path: string, file: File, onProgress: (fraction: n
     }
     if (result.status === 401) tokenStore.notifyExpired();
     if (result.status < 200 || result.status >= 300) {
-      const message = result.status === 429 ? tooManyRequests(result.retryAfter) : messageFrom(result.body, result.status);
+      const message =
+        planLimitMessage(result.body) ?? (result.status === 429 ? tooManyRequests(result.retryAfter) : messageFrom(result.body, result.status));
       throw new ApiError(result.status, message, result.body);
     }
     return result.body as T;

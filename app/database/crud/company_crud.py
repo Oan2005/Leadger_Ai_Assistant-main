@@ -3,6 +3,7 @@ import logging
 from app.RAG.vector_database.pinecone_client import index
 from app.RAG.vector_database.pinecone_errors import http_status
 from app.database.db_connection import connect_to_database
+from app.plans import get_plan
 
 logger = logging.getLogger(__name__)
 
@@ -306,48 +307,50 @@ def update_company_name(company_id,company_name):
     except Exception as e:
         return str(e)
 
+def namespace_vector_count(namespace: str) -> int:
+    """Chunks stored in the namespace (0 when Pinecone has none for it yet)."""
+    namespaces = index.describe_index_stats()["namespaces"]
+    return namespaces[namespace]["vector_count"] if namespace in namespaces else 0
+
+
+def _namespace_and_chunk_limit(cur, company_id: str):
+    """(namespace, the plan's chunk limit) for the company, or None when it has no namespace."""
+    cur.execute("SELECT namespace, plan FROM companies WHERE company_id = %s;", (company_id,))
+    row = cur.fetchone()
+    if row is None or row[0] is None:
+        return None
+    return row[0], get_plan(row[1]).chunks
+
+
 def get_namespace_index_stats(company_id:str):
     with connect_to_database() as con:
         with con.cursor() as cur:
-            cur.execute("SELECT namespace FROM companies WHERE company_id = %s;", (company_id,))
-            namespace = cur.fetchone()[0]
-            if namespace is None:
+            found = _namespace_and_chunk_limit(cur, company_id)
+            if found is None:
                 return False
-            status = index.describe_index_stats()
-            used_usage = status["namespaces"][namespace]["vector_count"]
-            if used_usage ==0:
-                return {
-                    "knowleadge_base": {
-                        "namespace_name": namespace,
-                        "used_vectors": used_usage,
-                        "remaining_vectors": 0,
-                        "usage_precentage": 0
-                    }
-                }
-            remaining_usage = 10000 - used_usage
-            usage_precentage = (used_usage / 10000) * 100
+            namespace, limit = found
+            used_usage = namespace_vector_count(namespace)
+            remaining_usage = max(0, limit - used_usage)
+            usage_precentage = (used_usage / limit) * 100 if limit else 0
             return {
                 "knowleadge_base":{
                     "namespace_name":namespace,
                     "used_vectors":used_usage,
                     "remaining_vectors":remaining_usage,
+                    "chunk_limit":limit,
                     "usage_precentage":f"{usage_precentage}%"
                 }
             }
 
 def can_add_to_namespace(company_id:str,vectors_numbers:int):
+    """Whether ``vectors_numbers`` more chunks fit within the company's plan (app/plans.py)."""
     with connect_to_database() as con:
         with con.cursor() as cur:
-            cur.execute("SELECT namespace FROM companies WHERE company_id = %s;", (company_id,))
-            namespace = cur.fetchone()[0]
-            if namespace is None:
+            found = _namespace_and_chunk_limit(cur, company_id)
+            if found is None:
                 return "Namespace not found."
-            status = index.describe_index_stats()
-            used_usage = status["namespaces"][namespace]["vector_count"]
-            if used_usage+vectors_numbers >10000:
+            namespace, limit = found
+            used_usage = namespace_vector_count(namespace)
+            if used_usage+vectors_numbers > limit:
                 return False
             return True
-
-            
-
-

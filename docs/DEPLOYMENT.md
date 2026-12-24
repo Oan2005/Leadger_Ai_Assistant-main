@@ -124,6 +124,19 @@ If the update adds a file to `app/database/migrations/`, run it before starting 
 paste it into the Supabase **SQL Editor** and run it. Run each file once, in number order. The
 project has no tool that tracks which migrations have run.
 
+## Changing a company's plan
+
+Each company is on the Free, Pro or Max plan (limits in `app/plans.py`). New companies start on
+Free. There are no payments yet, so a plan is changed from the server:
+
+```bash
+docker exec leadger python scripts/set_plan.py --list        # every company and its plan
+docker exec leadger python scripts/set_plan.py acme pro      # by namespace or company_id
+```
+
+The new limits apply to the next request. A smaller plan deletes nothing: only new questions,
+uploads and invitations over its limits are refused.
+
 ## Checks
 
 | What | Command |

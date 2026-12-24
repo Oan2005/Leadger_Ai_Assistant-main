@@ -85,10 +85,11 @@ export function toStorage(body: unknown): StorageUsage {
   const kb = (body as { knowleadge_base?: Record<string, unknown> } | null)?.knowleadge_base;
   if (!kb) throw new Error(/* i18n */ 'Storage information is unavailable.');
   const used = num(kb.used_vectors);
-  const remainingRaw = num(kb.remaining_vectors);
-  // The backend reports remaining=0 when nothing is stored yet, so the limit is only known once used > 0.
-  const remaining = used > 0 ? remainingRaw : null;
-  const limit = remaining !== null ? used + remaining : null;
+  // chunk_limit is the company plan's limit. Servers from before plans reported remaining=0 while
+  // nothing was stored, so without it the limit is only known once something is.
+  const planLimit = kb.chunk_limit != null ? num(kb.chunk_limit) : null;
+  const remaining = planLimit !== null ? Math.max(0, planLimit - used) : used > 0 ? num(kb.remaining_vectors) : null;
+  const limit = planLimit ?? (remaining !== null ? used + remaining : null);
   return {
     namespace: String(kb.namespace_name ?? ''),
     used,

@@ -1,3 +1,5 @@
+from datetime import timezone
+
 from fastapi import HTTPException
 from pydantic import BaseModel
 from app.database.db_connection import connect_to_database
@@ -174,3 +176,35 @@ def unrchive_documents_from_database(document_id:str, company_id:str):
     except Exception as e:
         return {"success": False, "message": f"Error unarchiving document: {e}"}
 
+
+
+def _utc_iso(value) -> str | None:
+    """uploaded_at is a timestamp without time zone, written by the database in UTC."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def list_company_documents(company_id: str) -> list[dict]:
+    """The company's live (ready or archived) documents, newest first, with who uploaded them."""
+    with connect_to_database(autocommit=True) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT d.document_id::text, d.filename, d.version, d.status, d.total_chunks,
+                       d.uploaded_at, u.full_name
+                FROM documents d
+                LEFT JOIN users u ON u.user_id = d.uploaded_by
+                WHERE d.company_id = %s AND d.status <> 'deleted'
+                ORDER BY d.uploaded_at DESC NULLS LAST, d.filename;
+                """,
+                (company_id,),
+            )
+            rows = cur.fetchall()
+    return [
+        {"document_id": document_id, "filename": filename, "version": version, "status": status,
+         "total_chunks": total_chunks, "uploaded_at": _utc_iso(uploaded_at), "uploaded_by": uploaded_by}
+        for document_id, filename, version, status, total_chunks, uploaded_at, uploaded_by in rows
+    ]

@@ -26,7 +26,7 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = [ROOT / "app" / "database" / "migrations" / name
               for name in ("002_invitation_revocation.sql", "003_invitation_roles.sql",
-                           "004_company_namespace_unique_ci.sql")]
+                           "004_company_namespace_unique_ci.sql", "008_company_plans.sql")]
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 
 if not TEST_DATABASE_URL:
@@ -65,9 +65,14 @@ from app.auth.user_auth import get_current_user  # noqa: E402
 from app.database.crud import invitation_crud  # noqa: E402
 from app.features.invitation import routes as invitation_feature  # noqa: E402
 from app.routes.invitations_route import invitations_route  # noqa: E402
+from app import usage_limits  # noqa: E402
 
 BASE_SCHEMA = """
-DROP TABLE IF EXISTS public.invitations, public.users, public.companies CASCADE;
+DROP TABLE IF EXISTS public.company_daily_usage, public.invitations, public.users, public.companies CASCADE;
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated; END IF;
+END $$;
 DROP SCHEMA IF EXISTS auth CASCADE;
 CREATE SCHEMA auth;
 CREATE TABLE auth.users (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), email text,
@@ -448,6 +453,73 @@ class ReinviteTests(InvitationTestCase):
     def validate_token_from(self, invite_url):
         token = invite_url.split("token=", 1)[1]
         return self.client.get("/company/invite/validate", params={"token": token}).status_code
+
+
+class MemberLimitTests(InvitationTestCase):
+    """Free allows 10 members. Acme starts with 3 people and 1 live invitation (the accepted and
+    expired ones don't hold a seat)."""
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.object(usage_limits, "_ENABLED", True)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def add_people(self, count):
+        for i in range(count):
+            self._user(self.company_a, f"Person {i}", f"person{i}@acme.example.com", "employee", f"+5000000{i:02d}")
+
+    def invite(self, email, phone):
+        with mock.patch.object(invitation_feature, "send_invitation_email", return_value=None):
+            return self.client.post("/admin/invite", headers=self.as_user(self.admin_a),
+                                    json={"email": email, "phone": phone, "role": "employee"})
+
+    def signup(self, token, fake):
+        with mock.patch.object(Auth_endpoint, "Supabase_admin", fake):
+            return self.client.post("/signup/invited", json={"token": token, "password": "s3cure-pass!", "full_name": "New Person"})
+
+    def test_new_companies_start_on_free(self):
+        self.assertEqual(run_sql("SELECT plan FROM companies WHERE company_id = %s", (self.company_a,))[0][0], "free")
+
+    def test_invitation_that_would_pass_the_limit_is_refused(self):
+        self.add_people(5)  # 8 people + 1 invitation
+        self.assertEqual(self.invite("ninth@newhire.example.com", "+300000010").status_code, 200)  # 10th seat
+        res = self.invite("eleventh@newhire.example.com", "+300000011")
+        self.assertEqual(res.status_code, 403)
+        self.assertEqual(res.json()["detail"]["code"], "member_limit")
+        self.assertEqual(run_sql("SELECT count(*) FROM invitations WHERE email = 'eleventh@newhire.example.com'")[0][0], 0)
+
+    def test_revoking_an_invitation_frees_its_seat(self):
+        self.add_people(6)  # 9 people + 1 invitation: full
+        self.assertEqual(self.invite("new@newhire.example.com", "+300000010").status_code, 403)
+        self.revoke_as(self.admin_a, self.pending.id)
+        self.assertEqual(self.invite("new@newhire.example.com", "+300000010").status_code, 200)
+
+    def test_a_bigger_plan_allows_more(self):
+        self.add_people(6)
+        run_sql("UPDATE companies SET plan = 'pro' WHERE company_id = %s", (self.company_a,))
+        self.assertEqual(self.invite("new@newhire.example.com", "+300000010").status_code, 200)
+
+    def test_other_companies_seats_are_not_counted(self):
+        self.add_people(6)  # Acme is full
+        with mock.patch.object(invitation_feature, "send_invitation_email", return_value=None):
+            res = self.client.post("/admin/invite", headers=self.as_user(self.admin_b),
+                                   json={"email": "new@globex.example.org", "phone": "+400000010", "role": "employee"})
+        self.assertEqual(res.status_code, 200, res.text)
+
+    def test_full_workspace_refuses_a_signup_before_creating_an_account(self):
+        self.add_people(7)  # 10 people: the pending invitation can no longer be used
+        fake = FakeSupabaseAdmin()
+        res = self.signup(self.pending.token, fake)
+        self.assertEqual(res.status_code, 403)
+        self.assertEqual(res.json()["detail"]["code"], "workspace_full")
+        self.assertEqual(fake.created, [])
+        self.assertIsNone(self._row(self.pending.id)[0], "the invitation stays pending")
+
+    def test_signup_with_a_free_seat_still_works(self):
+        self.add_people(6)  # 9 people
+        res = self.signup(self.pending.token, FakeSupabaseAdmin())
+        self.assertEqual(res.status_code, 200, res.text)
 
 
 class MigrationTests(InvitationTestCase):

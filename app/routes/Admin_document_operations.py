@@ -33,8 +33,9 @@ from .route_services import get_user_by_id, require_admin
 from ..RAG.vector_database.pincecone_operations import delete_chunks, status_documents
 from ..database.crud.company_crud import can_add_to_namespace
 from ..RAG.response_cache import invalidate_document
-from ..database.crud.documents_crud import find_duplicate, replace_document
+from ..database.crud.documents_crud import find_duplicate, list_company_documents, replace_document
 from ..rate_limit import limit_upload
+from ..usage_limits import storage_limit_error
 
 admin_router = APIRouter(tags=["admin-documents"])
 logger = logging.getLogger(__name__)
@@ -348,9 +349,7 @@ def _ingest_upload(filename, contents: bytes, current_user, replace: bool = Fals
             # A replacement frees its old version's chunks, so only the difference counts.
             added_chunks = chunk_count - (replacing["total_chunks"] if replacing else 0)
             if can_add_to_namespace(company_id=company_id,vectors_numbers=added_chunks) is False:
-                raise HTTPException(status_code=413,
-                                    detail="Your Reached The maximum Limit of the storage.upgrade for scalable space"
-                                    )
+                raise storage_limit_error()
 
 
             # --------------------------------------------------
@@ -463,6 +462,15 @@ def _ingest_upload(filename, contents: bytes, current_user, replace: bool = Fals
 
 
 
+
+
+@admin_router.get("/documents")
+def list_documents(current_user=Depends(require_admin)):
+    """The company's ready and archived documents, newest first (deleted ones are left out)."""
+    requested_info = caller_profile(current_user, get_user_by_id)
+    if not requested_info:
+        raise HTTPException(status_code=404, detail="User information not found.")
+    return {"documents": list_company_documents(requested_info["company_id"])}
 
 
 #works good

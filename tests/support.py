@@ -26,6 +26,8 @@ os.environ.update({
     "SMTP_PASSWORD": "",
     # Every test signs in as the same few users; app/rate_limit.py is tested on its own.
     "RATE_LIMITS_ENABLED": "false",
+    # Plan limits (daily questions, members) are tested on their own in tests/test_plans*.py.
+    "PLAN_LIMITS_ENABLED": "false",
 })
 
 

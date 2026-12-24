@@ -22,6 +22,7 @@ const Invitations = lazy(() => import('@/pages/admin/Invitations'));
 const CompanySettings = lazy(() => import('@/pages/admin/CompanySettings'));
 const Flagged = lazy(() => import('@/pages/admin/Flagged'));
 const HrInbox = lazy(() => import('@/pages/admin/HrInbox'));
+const PlanUsage = lazy(() => import('@/pages/admin/PlanUsage'));
 
 function PageFallback() {
   return (
@@ -78,6 +79,7 @@ const router = createBrowserRouter([
                   { path: '/people', element: <People /> },
                   { path: '/invitations', element: <Invitations /> },
                   { path: '/settings/company', element: <CompanySettings /> },
+                  { path: '/settings/plan', element: <PlanUsage /> },
                 ],
               },
             ],

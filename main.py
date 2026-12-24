@@ -17,6 +17,7 @@ from app.routes.Admin_document_operations import admin_router
 from app.routes.analysis_metrics_route import analysis_chat_route
 from app.routes.invitations_route import invitations_route
 from app.routes.hr_requests_route import hr_requests_route
+from app.routes.plan_route import plan_route
 from app.auth.password_reset import password_router
 from app.RAG.embedding.embedding_model import encoder_model
 
@@ -88,6 +89,9 @@ app.include_router(hr_requests_route)
 
 # Forgot / reset password (emailed link)
 app.include_router(password_router)
+
+# The company's plan and its usage (admin "Plan & usage" page)
+app.include_router(plan_route)
 
 
 

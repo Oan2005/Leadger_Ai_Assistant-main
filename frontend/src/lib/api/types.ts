@@ -98,6 +98,42 @@ export interface DuplicateUploadDetail {
 }
 export interface DocumentActionResponse { status: boolean; message: string; document_id?: string }
 
+/** One row of GET /documents: the company's ready and archived documents, newest first. */
+export interface CompanyDocument {
+  document_id: string;
+  filename: string;
+  version: number;
+  status: 'ready' | 'archived' | (string & {});
+  total_chunks: number;
+  uploaded_at: string | null;
+  /** Full name of the admin who uploaded it; null when that person has since been removed. */
+  uploaded_by: string | null;
+}
+
+export type PlanKey = 'free' | 'pro' | 'max';
+
+/** A plan's limits (app/plans.py). `members: null` is unlimited. */
+export interface PlanLimits {
+  key: PlanKey;
+  name: string;
+  questions_per_day: number;
+  chunks: number;
+  members: number | null;
+}
+
+/** GET /company/usage (app/routes/plan_route.py). */
+export interface CompanyUsage {
+  plan: PlanKey;
+  plan_name: string;
+  is_owner: boolean;
+  /** Answered questions today; the day starts again at `resets_at` (midnight UTC). */
+  questions: { used: number; limit: number; resets_at: string };
+  /** Indexed chunks; `used` is null when the vector store couldn't be reached. */
+  storage: { used: number | null; limit: number };
+  members: { used: number; pending_invitations: number; limit: number | null };
+  plans: PlanLimits[];
+}
+
 export interface StorageUsage {
   namespace: string;
   used: number;

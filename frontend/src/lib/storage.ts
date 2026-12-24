@@ -22,25 +22,6 @@ function writeJson(store: Storage | undefined, key: string, value: unknown) {
 const local = typeof window !== 'undefined' ? window.localStorage : undefined;
 const session = typeof window !== 'undefined' ? window.sessionStorage : undefined;
 
-/* ---------- Upload log: documents uploaded from this browser ---------- */
-
-export type DocState = 'ready' | 'archived';
-export interface LoggedDocument {
-  document_id: string;
-  filename: string;
-  total_chunks: number;
-  uploaded_at: string;
-  state: DocState;
-  state_changed_at: string;
-}
-
-const docsKey = (companyId: string) => `leadger.uploads.${companyId}`;
-
-export const uploadLog = {
-  list: (companyId: string) => readJson<LoggedDocument[]>(local, docsKey(companyId), []),
-  save: (companyId: string, docs: LoggedDocument[]) => writeJson(local, docsKey(companyId), docs),
-};
-
 /* ---------- Company name: the API only returns it from signup / rename ---------- */
 
 const nameKey = (companyId: string) => `leadger.company-name.${companyId}`;

@@ -2,6 +2,8 @@ import { api, ApiError, streamEvents, uploadFile } from './client';
 import { toAnalytics, toDashboard, toFlagged, toMembers, toStorage } from './normalize';
 import type {
   ChatResponse,
+  CompanyDocument,
+  CompanyUsage,
   HrQueueItem,
   HrRequest,
   HrRequestStatus,
@@ -100,6 +102,13 @@ export const documentsApi = {
   unarchive: (id: string) => api<DocumentActionResponse>(`/unarchive/${encodeURIComponent(id)}`, { method: 'POST' }),
   remove: (id: string) => api<DocumentActionResponse>(`/delete/${encodeURIComponent(id)}`, { method: 'POST' }),
   storage: async () => toStorage(await api<unknown>('/namespace/stats/')),
+  /** The company's ready and archived documents, newest first. */
+  list: async () => (await api<{ documents: CompanyDocument[] }>('/documents')).documents,
+};
+
+export const planApi = {
+  /** The company's plan, today's questions, storage and members against its limits. */
+  usage: () => api<CompanyUsage>('/company/usage'),
 };
 
 export const assistantApi = {

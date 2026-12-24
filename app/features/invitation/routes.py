@@ -10,6 +10,7 @@ from .services import (load_dotenv,os,datetime,
                        timezone,timedelta,secrets,hashlib,Supabase_admin,HTTPException)
 from ...database.crud.invitation_crud import create_invitation, get_invitation
 from ...database.crud.users_crud import email_has_account
+from ...usage_limits import ensure_member_capacity
 
 load_dotenv()
 
@@ -187,6 +188,8 @@ def create_invite_from_admin(email:str,role:str,phone:str,company_name:str,compa
     try:
         if email_has_account(email):
             raise HTTPException(status_code=409, detail="An account with this email already exists.")
+        # Pending invitations hold a seat in the plan's member limit (app/plans.py).
+        ensure_member_capacity(company_id, invite_email=email)
 
         token = secrets.token_urlsafe(32)
         expires_at = datetime.now(timezone.utc) + timedelta(hours=24)

@@ -7,6 +7,7 @@ import type { FlaggedQuestion } from '@/lib/api/types';
 import { formatNumber } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { ExportButton } from '@/components/ExportButton';
 import { analyticsErrorMessage } from '@/components/charts/analyticsError';
 import { QuestionItem } from '@/components/assistant/QuestionItem';
 import { Card } from '@/components/ui/Card';
@@ -40,6 +41,7 @@ export default function Flagged() {
         eyebrow={t('Workspace')}
         title={t('Flagged questions')}
         description={t('Questions the assistant couldn’t fully answer, or that may need a person to follow up. Classified automatically after each conversation.')}
+        actions={<ExportButton kind="questions" query={{ filter: 'flagged' }} />}
       />
 
       <div role="group" aria-label={t('Filter questions')} className="mb-4 inline-flex flex-wrap gap-0.5 rounded-lg border border-line bg-sunken p-0.5">

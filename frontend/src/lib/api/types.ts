@@ -111,6 +111,8 @@ export interface CompanyDocument {
 }
 
 export type PlanKey = 'free' | 'pro' | 'max';
+/** What a plan unlocks beyond its limits (app/plans.py FEATURES). */
+export type PlanFeature = 'policy_gaps' | 'exports';
 
 /** A plan's limits (app/plans.py). `members: null` is unlimited. */
 export interface PlanLimits {
@@ -119,12 +121,44 @@ export interface PlanLimits {
   questions_per_day: number;
   chunks: number;
   members: number | null;
+  features: PlanFeature[];
 }
+
+/** GET /company/plan: the company's plan, for HR and admins. */
+export interface CompanyPlan {
+  plan: PlanKey;
+  plan_name: string;
+  features: PlanFeature[];
+}
+
+/** One question behind a missing-policy suggestion. */
+export interface PolicyGapQuestion { conversation_id: string; question: string; asked_at: string }
+
+/** A topic employees asked about that the documents don't answer (GET /analysis/policy-gaps). */
+export interface PolicyGap {
+  topic: string;
+  /** Questions (and distinct people asking) since the topic was last marked handled, in the period. */
+  questions: number;
+  people: number;
+  first_asked: string;
+  last_asked: string;
+  /** Set when the topic was marked handled before and new questions came in since. */
+  handled_at: string | null;
+  handled_by: string | null;
+  /** Up to five of the newest questions, each wording once. */
+  samples: PolicyGapQuestion[];
+}
+
+/** A topic marked handled with no new question since. */
+export interface HandledPolicyGap { topic: string; questions: number; handled_at: string; handled_by: string | null }
+
+export interface PolicyGapsResponse { days: number | null; gaps: PolicyGap[]; handled: HandledPolicyGap[] }
 
 /** GET /company/usage (app/routes/plan_route.py). */
 export interface CompanyUsage {
   plan: PlanKey;
   plan_name: string;
+  features: PlanFeature[];
   is_owner: boolean;
   /** Answered questions today; the day starts again at `resets_at` (midnight UTC). */
   questions: { used: number; limit: number; resets_at: string };

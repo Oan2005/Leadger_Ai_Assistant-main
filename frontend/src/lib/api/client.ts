@@ -61,6 +61,8 @@ function planLimitMessage(body: unknown): string | null {
       return t('This workspace has reached its member limit. Ask your administrator to make room, then open the invitation again.');
     case 'storage_limit':
       return t('This upload would go over your plan’s storage limit. Delete documents you no longer need to make room.');
+    case 'plan_feature':
+      return t('This is part of the Pro and Max plans. Ask your administrator about upgrading.');
     default:
       return null;
   }
@@ -168,6 +170,22 @@ async function request(path: string, opts: RequestOptions): Promise<Response> {
 
 export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   return (await parseBody(await request(path, opts))) as T;
+}
+
+/** Downloads a file the API sends as an attachment (signed in, so not a plain link), saving it
+ * under the name in its Content-Disposition. */
+export async function downloadFile(path: string, query?: Query): Promise<void> {
+  const res = await request(path, { query });
+  const disposition = res.headers.get('Content-Disposition') ?? '';
+  const name = /filename="?([^";]+)"?/.exec(disposition)?.[1] ?? path.split('/').pop() ?? 'download';
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /** Reads a Server-Sent Events response, calling onEvent with each event's parsed JSON data. */

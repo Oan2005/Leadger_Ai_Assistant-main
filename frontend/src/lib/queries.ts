@@ -1,10 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
-import { analyticsApi, companyApi, documentsApi, hrRequestsApi, invitationsApi, peopleApi, planApi } from './api/services';
+import { analyticsApi, companyApi, documentsApi, hrRequestsApi, invitationsApi, peopleApi, planApi, policyGapsApi } from './api/services';
+import type { PlanFeature } from './api/types';
 
 export const qk = {
   storage: ['storage'] as const,
   documents: ['documents'] as const,
   usage: ['usage'] as const,
+  plan: ['plan'] as const,
+  policyGaps: ['policy-gaps'] as const,
   people: ['people'] as const,
   invitations: ['invitations'] as const,
   namespace: ['namespace'] as const,
@@ -22,6 +25,18 @@ export const useDocuments = () => useQuery({ queryKey: qk.documents, queryFn: do
 
 export const useUsage = () => useQuery({ queryKey: qk.usage, queryFn: planApi.usage, staleTime: 30_000, retry: 1 });
 
+export const usePlan = () => useQuery({ queryKey: qk.plan, queryFn: planApi.current, staleTime: 5 * 60_000, retry: 1 });
+
+/** Whether the company's plan includes `feature`: undefined while loading (or if it can't be read,
+ *  in which case the server still decides). */
+export function useHasFeature(feature: PlanFeature): boolean | undefined {
+  const plan = usePlan();
+  return plan.data ? plan.data.features.includes(feature) : undefined;
+}
+
+export const usePolicyGaps = (days: number | null, enabled = true) =>
+  useQuery({ queryKey: [...qk.policyGaps, days], queryFn: () => policyGapsApi.list(days), enabled, staleTime: 60_000, retry: 1 });
+
 export const usePeople = (enabled = true) =>
   useQuery({ queryKey: qk.people, queryFn: peopleApi.list, enabled, staleTime: 30_000 });
 
@@ -36,7 +51,13 @@ export const useInvitations = () => useQuery({ queryKey: qk.invitations, queryFn
 export const useNamespace =(enabled = true) =>
   useQuery({ queryKey: qk.namespace, queryFn: companyApi.namespace, enabled, staleTime: Infinity });
 
-export const useAnalytics = () => useQuery({ queryKey: qk.analytics, queryFn: analyticsApi.company, staleTime: 60_000, retry: 1 });
+export const useAnalytics = (days: number | null = null) =>
+  useQuery({
+    queryKey: days === null ? qk.analytics : [...qk.analytics, days],
+    queryFn: () => analyticsApi.company(days),
+    staleTime: 60_000,
+    retry: 1,
+  });
 
 export const useDashboard = () => useQuery({ queryKey: qk.dashboard, queryFn: analyticsApi.dashboard, staleTime: 60_000, retry: 1 });
 

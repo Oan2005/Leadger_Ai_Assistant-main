@@ -1,5 +1,7 @@
+from datetime import datetime, timedelta, timezone
+
 from app.auth.user_auth import caller_profile
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from app.database.crud.analysis_crud import get_company_analytics
 from .route_services import Depends,HTTPException
 from .route_services import require_hr,require_hr_admin
@@ -10,12 +12,16 @@ from ..database.crud.users_crud import get_user_by_id
 analysis_chat_route :APIRouter =  APIRouter(tags=['analysis'])
 
 @analysis_chat_route.get("/analysis")
-def get_analysis(current_user = Depends(require_hr_admin)):
+def get_analysis(
+    days: int | None = Query(None, ge=1, le=3650, description="Only the last N days; omit for all time."),
+    current_user = Depends(require_hr_admin),
+):
     requested_user = caller_profile(current_user, get_user_by_id)
     if requested_user is None:
         raise HTTPException(status_code=404, detail="User not found")
     company_id = requested_user["company_id"]
-    return get_company_analytics(company_id)
+    since = datetime.now(timezone.utc) - timedelta(days=days) if days else None
+    return get_company_analytics(company_id, since)
 
 @analysis_chat_route.get("/analysis/flagged")
 def get_flagged(current_user = Depends(require_hr_admin)):

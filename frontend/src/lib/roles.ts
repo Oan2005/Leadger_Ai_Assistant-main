@@ -1,6 +1,7 @@
 import {
   BarChart3,
   Building2,
+  FileQuestion,
   FileText,
   Flag,
   Gauge,
@@ -53,6 +54,7 @@ export const NAV: NavItem[] = [
   { to: '/analytics', label: /* i18n */ 'Analytics', icon: BarChart3, roles: ['admin', 'hr'], section: 'workspace' },
   { to: '/flagged', label: /* i18n */ 'Flagged questions', icon: Flag, roles: ['admin', 'hr'], section: 'workspace' },
   { to: '/hr-inbox', label: /* i18n */ 'HR inbox', icon: Inbox, roles: ['admin', 'hr'], section: 'workspace' },
+  { to: '/policy-gaps', label: /* i18n */ 'Missing policies', icon: FileQuestion, roles: ['admin', 'hr'], section: 'workspace' },
   { to: '/documents', label: /* i18n */ 'Documents', icon: FileText, roles: ['admin'], section: 'manage' },
   { to: '/people', label: /* i18n */ 'People', icon: Users, roles: ['admin'], section: 'manage' },
   { to: '/invitations', label: /* i18n */ 'Invitations', icon: Send, roles: ['admin'], section: 'manage' },

@@ -17,9 +17,10 @@ export function RankedBars({ data, limit = 8, unit = /* i18n */ 'questions' }: {
         <li key={r.label} className="group" title={`${humanize(r.label)}: ${formatNumber(r.count)} ${t(unit)} (${Math.round((r.count / total) * 100)}%)`}>
           <div className="flex items-baseline justify-between gap-3 text-[13.5px]">
             <span className="truncate text-ink-2 group-hover:text-ink">{r.label === 'All other topics' ? r.label : humanize(r.label)}</span>
-            <span className="shrink-0 tabular text-ink">
-              {formatNumber(r.count)}
-              <span className="ms-1.5 text-[12px] text-ink-3">{Math.round((r.count / total) * 100)}%</span>
+            {/* A flex row, not inline text: two numbers side by side form one bidi run in Arabic, which would drop the gap between them. */}
+            <span className="flex shrink-0 items-baseline gap-1.5 tabular text-ink">
+              <span>{formatNumber(r.count)}</span>
+              <span className="text-[12px] text-ink-3">{Math.round((r.count / total) * 100)}%</span>
             </span>
           </div>
           <div className="mt-1.5 h-2.5">

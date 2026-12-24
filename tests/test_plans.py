@@ -60,7 +60,7 @@ class PlanCatalogueTests(unittest.TestCase):
     def test_catalogue_is_cheapest_first_and_plain_data(self):
         catalogue = plans.plan_catalogue()
         self.assertEqual([p["key"] for p in catalogue], ["free", "pro", "max"])
-        self.assertEqual(set(catalogue[0]), {"key", "name", "questions_per_day", "chunks", "members"})
+        self.assertEqual(set(catalogue[0]), {"key", "name", "questions_per_day", "chunks", "members", "features"})
         json.dumps(catalogue)
 
     def test_migration_default_matches_the_code_default(self):

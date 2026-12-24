@@ -1,10 +1,12 @@
 import { t, tNodes } from '@/lib/i18n';
 import { useMemo, useState } from 'react';
-import { CircleHelp, Clock3, Flag, Gauge, MessagesSquare, Smile, Tags, Users } from 'lucide-react';
+import { CircleHelp, Clock3, FileText, Flag, Gauge, MessagesSquare, Smile, Tags, Users } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { useAnalytics } from '@/lib/queries';
 import { formatDuration, formatNumber, formatPercent } from '@/lib/format';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { ExportButton } from '@/components/ExportButton';
+import { ButtonLink } from '@/components/ui/Button';
 import { StatTile } from '@/components/charts/StatTile';
 import { VolumeChart, fillDays } from '@/components/charts/VolumeChart';
 import { RankedBars, SentimentBar } from '@/components/charts/Breakdowns';
@@ -54,6 +56,14 @@ export default function Analytics() {
         eyebrow={t('Workspace')}
         title={t('Analytics')}
         description={t('What employees ask, how well the assistant answers, and where your documentation may have gaps. Every conversation is classified automatically.')}
+        actions={
+          <>
+            <ExportButton kind="questions" label={t('Export questions')} />
+            <ButtonLink to="/reports/analytics?days=30" target="_blank" rel="noopener" variant="secondary" icon={<FileText className="h-4 w-4" />}>
+              {t('PDF report')}
+            </ButtonLink>
+          </>
+        }
       />
 
       {q.isError ? (

@@ -9,6 +9,7 @@ import type { HrQueueItem, HrRequestStatus } from '@/lib/api/types';
 import { formatRelative } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { ExportButton } from '@/components/ExportButton';
 import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -132,6 +133,7 @@ export default function HrInbox() {
         eyebrow={t('Workspace')}
         title={t('HR inbox')}
         description={t('Questions employees sent to HR from the assistant, usually because your documents don’t cover them. Replies appear on the employee’s My HR requests page.')}
+        actions={<ExportButton kind="hr-requests" />}
       />
 
       <div role="group" aria-label={t('Filter by status')} className="mb-4 inline-flex gap-0.5 rounded-lg border border-line bg-sunken p-0.5">

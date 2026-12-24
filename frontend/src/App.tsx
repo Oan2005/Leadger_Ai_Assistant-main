@@ -23,6 +23,8 @@ const CompanySettings = lazy(() => import('@/pages/admin/CompanySettings'));
 const Flagged = lazy(() => import('@/pages/admin/Flagged'));
 const HrInbox = lazy(() => import('@/pages/admin/HrInbox'));
 const PlanUsage = lazy(() => import('@/pages/admin/PlanUsage'));
+const PolicyGaps = lazy(() => import('@/pages/admin/PolicyGaps'));
+const AnalyticsReport = lazy(() => import('@/pages/reports/AnalyticsReport'));
 
 function PageFallback() {
   return (
@@ -49,6 +51,20 @@ const router = createBrowserRouter([
   {
     element: <RequireAuth />,
     children: [
+      // Printable report: its own page, without the app's sidebar and header.
+      {
+        element: <RequireRole roles={['admin', 'hr']} />,
+        children: [
+          {
+            path: '/reports/analytics',
+            element: (
+              <Suspense fallback={<FullPageLoader />}>
+                <AnalyticsReport />
+              </Suspense>
+            ),
+          },
+        ],
+      },
       {
         element: <AppShell />,
         children: [
@@ -70,6 +86,7 @@ const router = createBrowserRouter([
                   { path: '/analytics', element: <Analytics /> },
                   { path: '/flagged', element: <Flagged /> },
                   { path: '/hr-inbox', element: <HrInbox /> },
+                  { path: '/policy-gaps', element: <PolicyGaps /> },
                 ],
               },
               {

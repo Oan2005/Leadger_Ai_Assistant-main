@@ -93,7 +93,7 @@ export function VolumeChart({ data, height = 240 }: { data: DailyCount[]; height
           </BarChart>
         </ResponsiveContainer>
       </div>
-      <div className="px-5 pb-4">
+      <div className="px-5 pb-4 print:hidden">
         <button onClick={() => setShowTable((s) => !s)} className="text-[12.5px] text-ink-3 underline-offset-4 hover:text-ink hover:underline" aria-expanded={showTable}>
           {showTable ? t('Hide data table') : t('View as table')}
         </button>

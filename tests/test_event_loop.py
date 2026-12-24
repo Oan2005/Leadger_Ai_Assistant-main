@@ -132,7 +132,7 @@ class EventLoopTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(next(iter(self.docling.threads)).startswith("ingest"))
 
     async def test_slow_analytics_does_not_block_other_requests(self):
-        slow = mock.MagicMock(side_effect=lambda company_id: time.sleep(0.6) or {"total": 0})
+        slow = mock.MagicMock(side_effect=lambda company_id, since=None: time.sleep(0.6) or {"total": 0})
         with mock.patch.object(analytics, "get_company_analytics", slow), \
                 mock.patch.object(analytics, "get_user_by_id", return_value=ADMIN):
             report, health = await asyncio.gather(self.client.get("/analysis"), self.timed_health_checks())

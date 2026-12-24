@@ -69,3 +69,12 @@
   }
   .tabular { font-variant-numeric: tabular-nums; }
 }
+
+/* The printable report (pages/reports/AnalyticsReport.tsx): A4, white, colours kept, and no
+   section split across pages. */
+@media print {
+  @page { size: A4; margin: 14mm; }
+  html, body { background: #fff !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .report-section, .report-sheet tr { break-inside: avoid; }
+}

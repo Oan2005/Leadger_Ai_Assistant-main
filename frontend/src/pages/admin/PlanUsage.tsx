@@ -1,9 +1,9 @@
 import { t, tn } from '@/lib/i18n';
 import type { ReactNode } from 'react';
-import { Database, Info, MessagesSquare, Users, type LucideIcon } from 'lucide-react';
+import { Check, Database, Info, MessagesSquare, Minus, Users, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { errorMessage } from '@/lib/api/client';
-import type { CompanyUsage, PlanKey, PlanLimits } from '@/lib/api/types';
+import type { CompanyUsage, PlanFeature, PlanKey, PlanLimits } from '@/lib/api/types';
 import { useUsage } from '@/lib/queries';
 import { formatDate, formatNumber } from '@/lib/format';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -85,11 +85,23 @@ function limitWarning(u: CompanyUsage): { tone: 'warn' | 'error'; text: string }
   return null;
 }
 
+function Included({ yes }: { yes: boolean }) {
+  return yes ? (
+    <Check className="ms-auto h-4 w-4 text-accent" aria-label={t('Included')} />
+  ) : (
+    <Minus className="ms-auto h-4 w-4 text-ink-3" aria-label={t('Not included')} />
+  );
+}
+
+const feature = (label: string, key: PlanFeature) => ({ label, value: (p: PlanLimits) => <Included yes={p.features.includes(key)} /> });
+
 function PlanTable({ plans, current }: { plans: PlanLimits[]; current: PlanKey }) {
-  const rows: { label: string; value: (p: PlanLimits) => string }[] = [
+  const rows: { label: string; value: (p: PlanLimits) => ReactNode }[] = [
     { label: t('Questions per day'), value: (p) => formatNumber(p.questions_per_day) },
     { label: t('Document storage (chunks)'), value: (p) => formatNumber(p.chunks) },
     { label: t('Members'), value: (p) => (p.members === null ? t('Unlimited') : formatNumber(p.members)) },
+    feature(t('Missing-policy suggestions'), 'policy_gaps'),
+    feature(t('CSV and PDF exports'), 'exports'),
   ];
   return (
     <Table>

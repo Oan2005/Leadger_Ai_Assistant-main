@@ -8,11 +8,13 @@ Plan limits applied to requests (the limits are defined in app/plans.py).
     ``member_limit`` / ``workspace_full``.
   * Storage: checked on upload by company_crud.can_add_to_namespace(); refused with 413
     ``storage_limit`` (storage_limit_error()).
+  * Features (missing-policy suggestions, exports): ensure_feature(); refused with 403
+    ``plan_feature`` on plans that don't include them.
 
 Refusals carry ``detail = {"code", "message", ...}`` so the frontend can show them in the user's
 language. These are product limits, not abuse protection: app/rate_limit.py still applies.
 
-PLAN_LIMITS_ENABLED=false turns off the daily question and member limits (the test suites that
+PLAN_LIMITS_ENABLED=false turns off the daily question and member limits and the feature checks (the test suites that
 don't test them do). If the usage counter can't be read or written, the request is allowed and the
 error logged: a database problem shouldn't stop employees getting answers.
 """
@@ -147,6 +149,36 @@ def ensure_room_to_join(company_id: str) -> None:
                 "limit": plan.members,
             },
         )
+
+
+# -- features -----------------------------------------------------------------------------------
+
+_FEATURE_NAMES = {
+    "policy_gaps": "Missing-policy suggestions",
+    "exports": "CSV and PDF exports",
+}
+
+
+def ensure_feature(company_id: str, feature: str) -> None:
+    """Raises 403 ``plan_feature`` when the company's plan doesn't include ``feature``."""
+    if not _ENABLED:
+        return
+    try:
+        plan = company_plan(company_id)
+    except Exception:
+        logger.exception("Plan unavailable for company %s; allowing %s", company_id, feature)
+        return
+    if plan.has(feature):
+        return
+    raise HTTPException(
+        status_code=403,
+        detail={
+            "code": "plan_feature",
+            "feature": feature,
+            "plan": plan.key,
+            "message": f"{_FEATURE_NAMES.get(feature, feature)} are part of the Pro and Max plans.",
+        },
+    )
 
 
 # -- storage ------------------------------------------------------------------------------------

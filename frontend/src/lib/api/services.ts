@@ -1,9 +1,11 @@
-import { api, ApiError, streamEvents, uploadFile } from './client';
+import { api, ApiError, downloadFile, streamEvents, uploadFile } from './client';
 import { toAnalytics, toDashboard, toFlagged, toMembers, toStorage } from './normalize';
 import type {
   ChatResponse,
   CompanyDocument,
+  CompanyPlan,
   CompanyUsage,
+  PolicyGapsResponse,
   HrQueueItem,
   HrRequest,
   HrRequestStatus,
@@ -107,8 +109,27 @@ export const documentsApi = {
 };
 
 export const planApi = {
-  /** The company's plan, today's questions, storage and members against its limits. */
+  /** The company's plan, today's questions, storage and members against its limits (admins). */
   usage: () => api<CompanyUsage>('/company/usage'),
+  /** The company's plan and the features it includes (HR and admins). */
+  current: () => api<CompanyPlan>('/company/plan'),
+};
+
+/** Missing-policy suggestions (Pro and Max). `days: null` is all time. */
+export const policyGapsApi = {
+  list: (days: number | null) => api<PolicyGapsResponse>('/analysis/policy-gaps', { query: { days } }),
+  markHandled: (topic: string) =>
+    api<{ topic: string; handled_at: string }>(`/analysis/policy-gaps/${encodeURIComponent(topic)}/handled`, { method: 'POST' }),
+  reopen: (topic: string) =>
+    api<{ topic: string; reopened: boolean }>(`/analysis/policy-gaps/${encodeURIComponent(topic)}/handled`, { method: 'DELETE' }),
+};
+
+export type ExportKind = 'questions' | 'policy-gaps' | 'hr-requests' | 'people';
+
+/** CSV downloads (Pro and Max); the browser saves them under the server's file name. */
+export const exportsApi = {
+  csv: (kind: ExportKind, query: { days?: number | null; filter?: 'all' | 'flagged' | 'missing' } = {}) =>
+    downloadFile(`/exports/${kind}.csv`, query),
 };
 
 export const assistantApi = {
@@ -163,7 +184,8 @@ export const hrRequestsApi = {
 };
 
 export const analyticsApi = {
-  company: async () => toAnalytics(await api<unknown>('/analysis')),
+  /** `days`: only the last N days; omitted or null for all time. */
+  company: async (days?: number | null) => toAnalytics(await api<unknown>('/analysis', { query: { days } })),
   dashboard: async () => toDashboard(await api<unknown>('/analysis_dashboard', { method: 'POST' })),
   /** Unresolved questions and those flagged for HR review, newest first. */
   flagged: async () => toFlagged(await api<unknown>('/analysis/flagged')),

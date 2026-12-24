@@ -12,6 +12,7 @@ import type { CompanyMember, KnownRole } from '@/lib/api/types';
 import { normalizeRole, roleLabel } from '@/lib/roles';
 import { formatDate } from '@/lib/format';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { ExportButton } from '@/components/ExportButton';
 import { Card } from '@/components/ui/Card';
 import { Avatar } from '@/components/ui/Avatar';
 import { Badge, type Tone } from '@/components/ui/Badge';
@@ -83,9 +84,12 @@ export default function People() {
         title={t('People')}
         description={t('Everyone with access to your workspace. Invite colleagues and choose what each person can do.')}
         actions={
-          <Button icon={<UserPlus className="h-4 w-4" />} onClick={() => setInviteOpen(true)}>
-            {t('Invite people')}
-          </Button>
+          <>
+            <ExportButton kind="people" />
+            <Button icon={<UserPlus className="h-4 w-4" />} onClick={() => setInviteOpen(true)}>
+              {t('Invite people')}
+            </Button>
+          </>
         }
       />
 

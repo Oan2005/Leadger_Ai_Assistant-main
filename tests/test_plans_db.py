@@ -11,7 +11,7 @@ import os
 import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest import mock
 from urllib.parse import urlparse
@@ -95,6 +95,16 @@ def company(name, plan=None):
         row = run_sql("INSERT INTO companies (company_name, namespace, plan) VALUES (%s, %s, %s) RETURNING company_id::text",
                       (name, namespace, plan))
     return row[0][0]
+
+
+def relativedelta_years(years):
+    """The gap to the same day ``years`` later, as PostgreSQL's ``+ INTERVAL 'N years'`` counts it."""
+    today = datetime.now(timezone.utc).date()  # the test database runs in UTC
+    try:
+        later = today.replace(year=today.year + years)
+    except ValueError:  # Feb 29
+        later = today.replace(year=today.year + years, day=28)
+    return later - today
 
 
 def namespace_of(company_id):
@@ -268,6 +278,11 @@ class StorageLimitTests(PlanDbTestCase):
 
 
 class DocumentListTests(PlanDbTestCase):
+    def setUp(self):
+        super().setUp()
+        # The list includes review dates (migration 010).
+        run_sql((ROOT / "app" / "database" / "migrations" / "010_scheduled_emails.sql").read_text(encoding="utf-8"))
+
     def test_live_documents_newest_first_with_their_uploader(self):
         acme, globex = company("Acme"), company("Globex")
         uploader = run_sql("""INSERT INTO users (company_id, full_name, email, role)
@@ -288,6 +303,9 @@ class DocumentListTests(PlanDbTestCase):
         self.assertEqual(docs[0]["uploaded_by"], "Alice Admin")
         self.assertEqual(docs[0]["total_chunks"], 4)
         self.assertTrue(docs[0]["uploaded_at"].endswith("Z"))
+        # New documents get a review date a year out; none has been reviewed yet.
+        self.assertEqual(docs[0]["review_by"], (datetime.now(timezone.utc).date() + relativedelta_years(1)).isoformat())
+        self.assertEqual((docs[0]["reviewed_at"], docs[0]["reviewed_by"]), (None, None))
 
 
 if __name__ == "__main__":

@@ -102,6 +102,8 @@ function PlanTable({ plans, current }: { plans: PlanLimits[]; current: PlanKey }
     { label: t('Members'), value: (p) => (p.members === null ? t('Unlimited') : formatNumber(p.members)) },
     feature(t('Missing-policy suggestions'), 'policy_gaps'),
     feature(t('CSV and PDF exports'), 'exports'),
+    feature(t('Weekly HR report email'), 'weekly_report'),
+    feature(t('Document review reminders'), 'review_reminders'),
   ];
   return (
     <Table>

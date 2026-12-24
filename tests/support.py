@@ -28,6 +28,8 @@ os.environ.update({
     "RATE_LIMITS_ENABLED": "false",
     # Plan limits (daily questions, members) are tested on their own in tests/test_plans*.py.
     "PLAN_LIMITS_ENABLED": "false",
+    # No background email thread in tests; tests/test_notifications*.py call runner.run_due() directly.
+    "SCHEDULED_EMAILS_ENABLED": "false",
 })
 
 

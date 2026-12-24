@@ -13,7 +13,7 @@ interface DialogProps {
   description?: ReactNode;
   children?: ReactNode;
   footer?: ReactNode;
-  size?: 'sm' | 'md';
+  size?: 'sm' | 'md' | 'lg';
   /** Prevents closing while a request is in flight. */
   busy?: boolean;
 }
@@ -26,7 +26,7 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
         <D.Content
           className={cn(
             'fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-32px)] w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-line bg-surface shadow-pop focus:outline-none data-[state=open]:animate-fade-in',
-            size === 'sm' ? 'max-w-[420px]' : 'max-w-[520px]',
+            size === 'sm' ? 'max-w-[420px]' : size === 'lg' ? 'max-w-[720px]' : 'max-w-[520px]',
           )}
           onEscapeKeyDown={(e) => busy && e.preventDefault()}
           onPointerDownOutside={(e) => busy && e.preventDefault()}

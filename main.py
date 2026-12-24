@@ -20,6 +20,9 @@ from app.routes.hr_requests_route import hr_requests_route
 from app.routes.plan_route import plan_route
 from app.routes.policy_gaps_route import policy_gaps_route
 from app.routes.exports_route import exports_route
+from app.routes.notifications_route import notifications_route
+from app.routes.document_review_route import document_review_route
+from app.notifications import runner as scheduled_emails
 from app.auth.password_reset import password_router
 from app.RAG.embedding.embedding_model import encoder_model
 
@@ -45,7 +48,10 @@ async def lifespan(app: FastAPI):
     start_pool_warmup()
     # In the background, so the app accepts requests immediately (like the pool warm-up).
     threading.Thread(target=_warm_up_encoder, name="encoder-warm-up", daemon=True).start()
+    # Weekly HR reports and document review reminders, checked every few minutes in a background thread.
+    scheduled_emails.start()
     yield
+    scheduled_emails.stop()
     # Gracefully drain the background analysis thread pool on shutdown
     _analysis_pool.shutdown(wait=True, cancel_futures=False)
     close_pool()
@@ -98,6 +104,10 @@ app.include_router(plan_route)
 # Missing-policy suggestions and CSV exports (Pro and Max plans)
 app.include_router(policy_gaps_route)
 app.include_router(exports_route)
+
+# Weekly HR report emails and document review reminders (Pro and Max plans)
+app.include_router(notifications_route)
+app.include_router(document_review_route)
 
 
 

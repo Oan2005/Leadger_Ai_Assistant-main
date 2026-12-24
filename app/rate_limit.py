@@ -28,7 +28,7 @@ from collections import deque
 
 from fastapi import Depends, HTTPException, Request
 
-from app.auth.user_auth import get_current_user, require_admin
+from app.auth.user_auth import get_current_user, require_admin, require_hr_admin
 
 MINUTE, HOUR, DAY = 60, 3600, 86400
 
@@ -120,7 +120,8 @@ AUTH = [SlidingWindow(_env_int("AUTH_RATE_PER_MINUTE", 10), MINUTE)]
 PASSWORD_RESET = [SlidingWindow(_env_int("PASSWORD_RESET_RATE_PER_HOUR", 5), HOUR)]
 UPLOAD = [SlidingWindow(_env_int("UPLOAD_RATE_PER_HOUR", 30), HOUR)]
 HR_REQUEST = [SlidingWindow(_env_int("HR_REQUEST_RATE_PER_DAY", 20), DAY)]
-ALL = CHAT + AUTH + PASSWORD_RESET + UPLOAD + HR_REQUEST
+TEST_EMAIL = [SlidingWindow(_env_int("TEST_EMAIL_RATE_PER_HOUR", 5), HOUR)]
+ALL = CHAT + AUTH + PASSWORD_RESET + UPLOAD + HR_REQUEST + TEST_EMAIL
 
 
 def reset_all() -> None:
@@ -147,3 +148,7 @@ def limit_upload(current_user=Depends(require_admin)):
 
 def limit_hr_request(current_user=Depends(get_current_user)):
     _check(HR_REQUEST, _user_key(current_user), "You've sent many HR requests today.")
+
+
+def limit_test_email(current_user=Depends(require_hr_admin)):
+    _check(TEST_EMAIL, _user_key(current_user), "You've sent several test emails already.")

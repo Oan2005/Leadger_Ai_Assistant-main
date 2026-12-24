@@ -20,9 +20,11 @@ from dataclasses import asdict, dataclass
 # Features a plan can unlock.
 POLICY_GAPS = "policy_gaps"  # missing-policy suggestions (app/routes/policy_gaps_route.py)
 EXPORTS = "exports"          # CSV exports and the printable PDF report (app/routes/exports_route.py)
-FEATURES = (POLICY_GAPS, EXPORTS)
+WEEKLY_REPORT = "weekly_report"        # weekly HR report email (app/notifications/)
+REVIEW_REMINDERS = "review_reminders"  # document review dates and reminder emails (app/notifications/)
+FEATURES = (POLICY_GAPS, EXPORTS, WEEKLY_REPORT, REVIEW_REMINDERS)
 
-_PRO_FEATURES = frozenset({POLICY_GAPS, EXPORTS})
+_PRO_FEATURES = frozenset({POLICY_GAPS, EXPORTS, WEEKLY_REPORT, REVIEW_REMINDERS})
 
 
 @dataclass(frozen=True)

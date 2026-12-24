@@ -107,6 +107,35 @@ Open `https://example.com` to check.
   you in Cloudflare, then set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM`
   in `.env` and restart the container.
 
+## 9. Scheduled emails
+
+Companies on the Pro and Max plans get two kinds of automatic email:
+
+- **Weekly HR report**, to admins and HR members: questions asked, what went unanswered, missing
+  policies and open HR requests. Each company picks the day and time zone under **Company**; it goes
+  out at 08:00 in that zone. Weeks with nothing to report are skipped.
+- **Document review reminders**, to admins: one email 30 days before a document's review date and
+  another when the date is reached. New documents get a review date one year after upload.
+
+The container sends them itself, checking every 10 minutes, so it must stay running (the
+`--restart unless-stopped` above does that). Each email is recorded in the `scheduled_emails` table
+before it is sent, so a restart or a second container never sends one twice.
+
+They need:
+
+- the email settings from step 8 (without them nothing is sent, and the logs say so once);
+- `APP_BASE_URL` set to the real domain, because the emails link back to the site;
+- migration `010_scheduled_emails.sql` (see *Updating*).
+
+To check what a company's report looks like without sending it:
+
+```bash
+docker exec leadger python scripts/send_scheduled_emails.py --preview acme --out /tmp
+```
+
+To send from cron instead of the container, set `SCHEDULED_EMAILS_ENABLED=false` and run
+`python scripts/send_scheduled_emails.py` every 10–15 minutes. Anything already sent is skipped.
+
 ## Updating
 
 ```bash

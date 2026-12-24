@@ -14,11 +14,14 @@ variables in your shell/deployment environment before running the app.
 | `SMTP_PASSWORD` | For email | For Gmail, a 16-character [app password](https://myaccount.google.com/apppasswords) (requires 2-Step Verification), not your normal password. |
 | `SMTP_FROM` | No | Sender address. Defaults to `SMTP_USER`; Gmail only allows your own address or a verified alias. |
 | `SUPPORT_EMAIL` | No | Where replies to invitation and password-reset emails go, e.g. `support@yourdomain.com`. Defaults to the sender. |
-| `APP_BASE_URL` | No | Public URL of the frontend, used to build invite links. Default `https://numeric-oven-suitcase.ngrok-free.dev`. |
+| `APP_BASE_URL` | No | Public URL of the frontend, used to build invite links and the links in the weekly report and reminder emails. Default `https://numeric-oven-suitcase.ngrok-free.dev`. |
 | `LLM_CACHE_ENABLED` | No | `false` turns the chat answer cache off. Default on. Needs the table from `app/database/migrations/001_llm_response_cache.sql` and the `sources` column from `005_llm_response_cache_sources.sql`; without them chat still works and the cache just misses. |
 | `ANALYSIS_MODEL` | No | OpenRouter model for the background conversation analysis. Default `google/gemini-2.5-flash-lite`, with `openai/gpt-oss-20b` as fallback. Uses `OPENAI_API_KEY`, like chat. Conversations whose analysis failed can be analysed later with `python scripts/backfill_analysis.py`. |
 | `LLM_CACHE_SEMANTIC` | No | `false` keeps only exact-question hits. Default on. |
 | `LLM_CACHE_TTL_HOURS` | No | How long a cached answer may be reused. Default `168` (7 days). |
+| `SCHEDULED_EMAILS_ENABLED` | No | `false` stops the app from sending the weekly HR report and document review reminders (Pro and Max plans). Default on. Turn it off when the emails are sent by `python scripts/send_scheduled_emails.py` from cron instead, or on a copy of the app that shares the production database. |
+| `SCHEDULED_EMAILS_INTERVAL_SECONDS` | No | How often the app checks whether a report or reminder is due. Default `600` (10 minutes), minimum `60`. |
+| `TEST_EMAIL_RATE_PER_HOUR` | No | How many test copies of the weekly report one person can email themselves per hour. Default `5`. |
 
 Using Resend's SMTP instead of Gmail: `SMTP_HOST=smtp.resend.com`, `SMTP_PORT=465`,
 `SMTP_USER=resend` (the literal word), `SMTP_PASSWORD=<API key>`, and `SMTP_FROM` on a

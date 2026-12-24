@@ -5,6 +5,10 @@ import type {
   CompanyDocument,
   CompanyPlan,
   CompanyUsage,
+  DocumentReview,
+  NotificationSettings,
+  ReportSchedule,
+  WeeklyReportPreview,
   PolicyGapsResponse,
   HrQueueItem,
   HrRequest,
@@ -106,6 +110,12 @@ export const documentsApi = {
   storage: async () => toStorage(await api<unknown>('/namespace/stats/')),
   /** The company's ready and archived documents, newest first. */
   list: async () => (await api<{ documents: CompanyDocument[] }>('/documents')).documents,
+  /** Sets (or with null clears) the next review date, YYYY-MM-DD. Pro and Max. */
+  setReviewDate: (id: string, reviewBy: string | null) =>
+    api<DocumentReview>(`/documents/${encodeURIComponent(id)}/review-date`, { method: 'PUT', json: { review_by: reviewBy } }),
+  /** Records a review today; the next one is due `months` from now (null: no next date). */
+  markReviewed: (id: string, months: number | null) =>
+    api<DocumentReview>(`/documents/${encodeURIComponent(id)}/reviewed`, { method: 'POST', json: { next_review_months: months } }),
 };
 
 export const planApi = {
@@ -122,6 +132,18 @@ export const policyGapsApi = {
     api<{ topic: string; handled_at: string }>(`/analysis/policy-gaps/${encodeURIComponent(topic)}/handled`, { method: 'POST' }),
   reopen: (topic: string) =>
     api<{ topic: string; reopened: boolean }>(`/analysis/policy-gaps/${encodeURIComponent(topic)}/handled`, { method: 'DELETE' }),
+};
+
+/** The weekly HR report and document review reminder emails (Pro and Max). */
+export const notificationsApi = {
+  settings: () => api<NotificationSettings>('/me/notifications'),
+  update: (changes: Partial<Pick<NotificationSettings, 'language' | 'weekly_report' | 'review_reminders'>>) =>
+    api<NotificationSettings>('/me/notifications', { method: 'PUT', json: changes }),
+  schedule: () => api<ReportSchedule>('/company/report-schedule'),
+  saveSchedule: (body: { report_day: number; timezone: string | null }) =>
+    api<ReportSchedule>('/company/report-schedule', { method: 'PUT', json: body }),
+  preview: (lang?: 'en' | 'ar') => api<WeeklyReportPreview>('/notifications/weekly-report/preview', { query: { lang } }),
+  sendTest: (lang?: 'en' | 'ar') => api<{ sent_to: string }>('/notifications/weekly-report/test', { method: 'POST', json: { lang } }),
 };
 
 export type ExportKind = 'questions' | 'policy-gaps' | 'hr-requests' | 'people';

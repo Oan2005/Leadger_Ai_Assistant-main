@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { analyticsApi, companyApi, documentsApi, hrRequestsApi, invitationsApi, peopleApi, planApi, policyGapsApi } from './api/services';
+import { analyticsApi, companyApi, documentsApi, hrRequestsApi, invitationsApi, notificationsApi, peopleApi, planApi, policyGapsApi } from './api/services';
 import type { PlanFeature } from './api/types';
 
 export const qk = {
@@ -8,6 +8,8 @@ export const qk = {
   usage: ['usage'] as const,
   plan: ['plan'] as const,
   policyGaps: ['policy-gaps'] as const,
+  notifications: ['notifications'] as const,
+  reportSchedule: ['report-schedule'] as const,
   people: ['people'] as const,
   invitations: ['invitations'] as const,
   namespace: ['namespace'] as const,
@@ -36,6 +38,14 @@ export function useHasFeature(feature: PlanFeature): boolean | undefined {
 
 export const usePolicyGaps = (days: number | null, enabled = true) =>
   useQuery({ queryKey: [...qk.policyGaps, days], queryFn: () => policyGapsApi.list(days), enabled, staleTime: 60_000, retry: 1 });
+
+/** The caller's email choices (admins and HR). */
+export const useNotificationSettings = (enabled = true) =>
+  useQuery({ queryKey: qk.notifications, queryFn: notificationsApi.settings, enabled, staleTime: 60_000, retry: 1 });
+
+/** When the weekly report goes out (admins, Pro and Max). */
+export const useReportSchedule = (enabled = true) =>
+  useQuery({ queryKey: qk.reportSchedule, queryFn: notificationsApi.schedule, enabled, staleTime: 60_000, retry: 1 });
 
 export const usePeople = (enabled = true) =>
   useQuery({ queryKey: qk.people, queryFn: peopleApi.list, enabled, staleTime: 30_000 });

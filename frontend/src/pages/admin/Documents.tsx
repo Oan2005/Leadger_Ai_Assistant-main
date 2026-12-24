@@ -6,10 +6,11 @@ import { cn } from '@/lib/cn';
 import { documentsApi } from '@/lib/api/services';
 import { ApiError, errorMessage } from '@/lib/api/client';
 import type { CompanyDocument, DuplicateUploadDetail } from '@/lib/api/types';
-import { qk, useDocuments } from '@/lib/queries';
+import { qk, useDocuments, useHasFeature } from '@/lib/queries';
 import { fileExtension, formatBytes, formatDate, formatNumber, humanize } from '@/lib/format';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { StorageCard } from '@/components/StorageCard';
+import { DocumentReviewDialog, ReviewDateCell, reviewStage } from '@/components/DocumentReview';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -148,6 +149,9 @@ export default function Documents() {
   const [page, setPage] = useState(0);
   const [action, setAction] = useState<Action | null>(null);
   const [busyAction, setBusyAction] = useState(false);
+  const [reviewing, setReviewing] = useState<CompanyDocument | null>(null);
+  // Review dates and their reminders come with the Pro and Max plans.
+  const reviews = useHasFeature('review_reminders') === true;
   const fileInput = useRef<HTMLInputElement>(null);
   const working = useRef(false);
 
@@ -230,6 +234,7 @@ export default function Documents() {
   const safePage = Math.min(page, pageCount - 1);
   const rows = filtered.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
   const activeUploads = queue.some((i) => i.phase === 'uploading' || i.phase === 'processing' || i.phase === 'queued');
+  const overdue = reviews ? docs.filter((d) => reviewStage(d) === 'overdue').length : 0;
 
 
   return (
@@ -331,6 +336,11 @@ export default function Documents() {
             )
           }
         />
+        {overdue > 0 && (
+          <Alert tone="warn" className="mx-5 mt-4">
+            {tn(overdue, '{n} document is past its review date. Check it’s still accurate, then mark it as reviewed.', '{n} documents are past their review date. Check they’re still accurate, then mark them as reviewed.')}
+          </Alert>
+        )}
         <div className="mt-4">
           {documents.isPending ? (
             <div className="space-y-3 px-5 pb-5">
@@ -360,6 +370,7 @@ export default function Documents() {
                   <tr>
                     <Th>{t('Document')}</Th>
                     <Th className="hidden md:table-cell">{t('Uploaded')}</Th>
+                    {reviews && <Th className="hidden sm:table-cell">{t('Review by')}</Th>}
                     <Th className="hidden sm:table-cell text-end">{t('Chunks')}</Th>
                     <Th>{t('Status')}</Th>
                     <Th className="text-end">
@@ -385,6 +396,11 @@ export default function Documents() {
                         </div>
                       </Td>
                       <Td className="hidden whitespace-nowrap md:table-cell">{formatDate(d.uploaded_at)}</Td>
+                      {reviews && (
+                        <Td className="hidden py-2 sm:table-cell">
+                          <ReviewDateCell doc={d} onEdit={() => setReviewing(d)} />
+                        </Td>
+                      )}
                       <Td className="hidden text-end tabular sm:table-cell">{formatNumber(d.total_chunks)}</Td>
                       <Td>
                         {d.status === 'ready' ? (
@@ -424,6 +440,8 @@ export default function Documents() {
       <Alert tone="info" className="mt-6" title={t('About archiving')}>
         {t('Archiving takes a document out of the assistant’s answers without deleting it, and can be undone at any time. Archived documents still count toward your storage; delete a document to remove it for good.')}
       </Alert>
+
+      {reviews && <DocumentReviewDialog doc={reviewing} onClose={() => setReviewing(null)} />}
 
       <ConfirmDialog
         open={!!action}

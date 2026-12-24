@@ -7,6 +7,7 @@ import { useCurrentUser, useAuth } from '@/lib/auth/AuthProvider';
 import { NAV, roleLabel } from '@/lib/roles';
 import { companyName } from '@/lib/storage';
 import { useStorage } from '@/lib/queries';
+import { useEmailLanguageSync } from '@/lib/useEmailLanguageSync';
 import { formatNumber } from '@/lib/format';
 import { Avatar } from '@/components/ui/Avatar';
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from '@/components/ui/Menu';
@@ -123,6 +124,7 @@ export function AppShell() {
   const location = useLocation();
   const { role } = useCurrentUser();
   const current = NAV.find((n) => location.pathname.startsWith(n.to));
+  useEmailLanguageSync(role);
 
   useEffect(() => setDrawer(false), [location.pathname]);
   useEffect(() => {

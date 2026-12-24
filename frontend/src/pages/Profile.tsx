@@ -1,6 +1,7 @@
 import { t } from '@/lib/i18n';
 import { PhoneInput, phoneNumberError } from '@/components/ui/PhoneInput';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { LogOut } from 'lucide-react';
 import { useAuth, useCurrentUser, ME_KEY } from '@/lib/auth/AuthProvider';
@@ -16,6 +17,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Field, Input } from '@/components/ui/Field';
 import { useToast } from '@/components/ui/Toast';
+import { EmailNotificationsCard } from '@/components/EmailNotificationsCard';
 
 export default function Profile() {
   const { user, role } = useCurrentUser();
@@ -28,6 +30,14 @@ export default function Profile() {
   const [busy, setBusy] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const workspace = companyName.get(user.company_id);
+  const { hash } = useLocation();
+
+  // Emails link to /profile#notifications; the router doesn't scroll to anchors on its own.
+  useEffect(() => {
+    if (hash !== '#notifications') return;
+    const id = window.setTimeout(() => document.getElementById('notifications')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
+    return () => window.clearTimeout(id);
+  }, [hash]);
 
   const dirty = name.trim() !== user.full_name || phone.trim() !== (user.phone ?? '');
 
@@ -112,6 +122,8 @@ export default function Profile() {
           </div>
         </form>
       </Card>
+
+      {(role === 'admin' || role === 'hr') && <EmailNotificationsCard className="mt-6 scroll-mt-6" />}
 
       <Card className="mt-6">
         <div className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">

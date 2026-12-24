@@ -156,6 +156,8 @@ def ensure_room_to_join(company_id: str) -> None:
 _FEATURE_NAMES = {
     "policy_gaps": "Missing-policy suggestions",
     "exports": "CSV and PDF exports",
+    "weekly_report": "Weekly HR report emails",
+    "review_reminders": "Document review reminders",
 }
 
 

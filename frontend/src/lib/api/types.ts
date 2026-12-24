@@ -108,11 +108,24 @@ export interface CompanyDocument {
   uploaded_at: string | null;
   /** Full name of the admin who uploaded it; null when that person has since been removed. */
   uploaded_by: string | null;
+  /** Next review date (YYYY-MM-DD), a year after upload unless changed; null for none. */
+  review_by: string | null;
+  /** When an admin last marked it reviewed, and who (null if never, or they've left). */
+  reviewed_at: string | null;
+  reviewed_by: string | null;
+}
+
+/** PUT /documents/{id}/review-date and POST /documents/{id}/reviewed (Pro and Max). */
+export interface DocumentReview {
+  document_id: string;
+  review_by: string | null;
+  reviewed_at: string | null;
+  reviewed_by: string | null;
 }
 
 export type PlanKey = 'free' | 'pro' | 'max';
 /** What a plan unlocks beyond its limits (app/plans.py FEATURES). */
-export type PlanFeature = 'policy_gaps' | 'exports';
+export type PlanFeature = 'policy_gaps' | 'exports' | 'weekly_report' | 'review_reminders';
 
 /** A plan's limits (app/plans.py). `members: null` is unlimited. */
 export interface PlanLimits {
@@ -256,3 +269,31 @@ export interface FlaggedQuestion extends RecentActivity {
 }
 export interface FlaggedData { questions: FlaggedQuestion[]; limit: number | null }
 export interface DashboardData extends CompanyAnalytics { recentActivity: RecentActivity[] }
+
+/** GET/PUT /me/notifications: the caller's email choices (admins and HR). */
+export interface NotificationSettings {
+  /** The language emails are written in: the one they last used the app in. */
+  language: 'en' | 'ar';
+  weekly_report: boolean;
+  review_reminders: boolean;
+  /** Whether they can get each email at all: the plan must include it, and reminders are for admins. */
+  available: { weekly_report: boolean; review_reminders: boolean };
+}
+
+/** GET/PUT /company/report-schedule (admins). */
+export interface ReportSchedule {
+  /** ISO weekday: 1 = Monday ... 7 = Sunday. */
+  report_day: number;
+  /** IANA time zone; null means UTC. */
+  timezone: string | null;
+  send_hour: number;
+  next_send_at: string;
+}
+
+/** GET /notifications/weekly-report/preview: this week's report as the caller would get it. */
+export interface WeeklyReportPreview {
+  subject: string;
+  html: string;
+  first_day: string;
+  last_day: string;
+}

@@ -194,17 +194,22 @@ def list_company_documents(company_id: str) -> list[dict]:
             cur.execute(
                 """
                 SELECT d.document_id::text, d.filename, d.version, d.status, d.total_chunks,
-                       d.uploaded_at, u.full_name
+                       d.uploaded_at, u.full_name, d.review_by, d.reviewed_at, reviewer.full_name
                 FROM documents d
                 LEFT JOIN users u ON u.user_id = d.uploaded_by
+                LEFT JOIN users reviewer ON reviewer.user_id = d.reviewed_by
                 WHERE d.company_id = %s AND d.status <> 'deleted'
                 ORDER BY d.uploaded_at DESC NULLS LAST, d.filename;
                 """,
                 (company_id,),
             )
             rows = cur.fetchall()
+    # review_by, reviewed_at and reviewed_by come from migration 010 (document review reminders).
     return [
         {"document_id": document_id, "filename": filename, "version": version, "status": status,
-         "total_chunks": total_chunks, "uploaded_at": _utc_iso(uploaded_at), "uploaded_by": uploaded_by}
-        for document_id, filename, version, status, total_chunks, uploaded_at, uploaded_by in rows
+         "total_chunks": total_chunks, "uploaded_at": _utc_iso(uploaded_at), "uploaded_by": uploaded_by,
+         "review_by": review_by.isoformat() if review_by else None, "reviewed_at": _utc_iso(reviewed_at),
+         "reviewed_by": reviewed_by}
+        for (document_id, filename, version, status, total_chunks, uploaded_at, uploaded_by,
+             review_by, reviewed_at, reviewed_by) in rows
     ]

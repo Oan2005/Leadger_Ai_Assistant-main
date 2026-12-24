@@ -16,7 +16,7 @@ const NETWORK_MESSAGE = "Can't reach the Leadger server. Check that the backend 
 type Query = Record<string, string | number | undefined | null>;
 
 interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   query?: Query;
   json?: unknown;
   auth?: boolean;

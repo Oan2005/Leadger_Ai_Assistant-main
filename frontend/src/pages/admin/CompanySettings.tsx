@@ -9,6 +9,7 @@ import { useNamespace } from '@/lib/queries';
 import { companyName } from '@/lib/storage';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { StorageCard } from '@/components/StorageCard';
+import { ReportScheduleCard } from '@/components/ReportScheduleCard';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Field, Input } from '@/components/ui/Field';
@@ -105,6 +106,8 @@ export default function CompanySettings() {
               </div>
             </form>
           </Card>
+
+          <ReportScheduleCard />
 
           <Card>
             <CardHeader title={t('Workspace details')} description={t('Identifiers support may ask for.')} />

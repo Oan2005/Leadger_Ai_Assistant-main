@@ -28,6 +28,7 @@ _GAPS_SQL = f"""
     WHERE c.company_id = %(company_id)s
       AND ca.missing_document = TRUE
       AND (%(since)s::timestamptz IS NULL OR c.created_at >= %(since)s::timestamptz)
+      AND (%(until)s::timestamptz IS NULL OR c.created_at < %(until)s::timestamptz)
     GROUP BY ca.topic, r.handled_at, handler.full_name
     ORDER BY questions DESC, last_asked DESC NULLS LAST, ca.topic
 """
@@ -47,6 +48,7 @@ _SAMPLES_SQL = f"""
             WHERE c.company_id = %(company_id)s
               AND ca.missing_document = TRUE
               AND (%(since)s::timestamptz IS NULL OR c.created_at >= %(since)s::timestamptz)
+              AND (%(until)s::timestamptz IS NULL OR c.created_at < %(until)s::timestamptz)
               AND {_OPEN}
             ORDER BY ca.topic, lower(btrim(c.question)), c.created_at DESC
         ) distinct_questions
@@ -56,10 +58,12 @@ _SAMPLES_SQL = f"""
 """
 
 
-def policy_gaps(company_id: str, since: datetime | None = None, samples: int = SAMPLES_PER_TOPIC) -> dict:
+def policy_gaps(company_id: str, since: datetime | None = None, samples: int = SAMPLES_PER_TOPIC,
+                until: datetime | None = None) -> dict:
     """{"gaps": topics with open questions, most asked first, each with its newest questions;
-        "handled": topics marked handled with no question since}."""
-    params = {"company_id": company_id, "since": since, "samples": samples}
+        "handled": topics marked handled with no question since}. Only questions asked from ``since``
+    (inclusive) to ``until`` (exclusive) count; None leaves that end open."""
+    params = {"company_id": company_id, "since": since, "until": until, "samples": samples}
     with connect_to_database(autocommit=True) as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute(_GAPS_SQL, params)
         groups = cur.fetchall()

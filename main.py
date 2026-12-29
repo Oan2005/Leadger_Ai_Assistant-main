@@ -24,6 +24,9 @@ from app.routes.notifications_route import notifications_route
 from app.routes.document_review_route import document_review_route
 from app.routes.approved_answers_route import approved_answers_route
 from app.routes.departments_route import departments_route
+from app.routes.audit_route import audit_route
+from app.auth.sso import sso_router
+from app.audit import RequestContextMiddleware
 from app.notifications import runner as scheduled_emails
 from app.auth.password_reset import password_router
 from app.RAG.embedding.embedding_model import encoder_model
@@ -68,6 +71,9 @@ app = FastAPI(
     redoc_url="/redoc" if _docs else None,
     openapi_url="/openapi.json" if _docs else None,
 )
+
+# The client's IP address and browser, for the audit log (app/audit.py).
+app.add_middleware(RequestContextMiddleware)
 
 app.include_router(analysis_chat_route)
 # auth endpoints
@@ -114,6 +120,10 @@ app.include_router(document_review_route)
 app.include_router(approved_answers_route)
 # Departments and documents only some of them can see (Max plan)
 app.include_router(departments_route)
+# Sign in with Google or Microsoft, and the company's sign-in settings (Max plan)
+app.include_router(sso_router)
+# Who did what in the workspace (Max plan)
+app.include_router(audit_route)
 
 
 

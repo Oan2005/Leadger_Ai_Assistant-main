@@ -7,6 +7,7 @@ company documents in the knowledge base.
 """
 from app.auth.user_auth import caller_profile
 import asyncio
+import contextvars
 import functools
 import hashlib
 import logging
@@ -39,6 +40,8 @@ from ..rate_limit import limit_upload
 from ..plans import DEPARTMENT_DOCUMENTS
 from ..usage_limits import ensure_feature, storage_limit_error
 from .departments_route import check_departments
+from .. import audit
+from ..database.crud.documents_crud import get_filename
 
 admin_router = APIRouter(tags=["admin-documents"])
 logger = logging.getLogger(__name__)
@@ -149,9 +152,12 @@ async def upload_documents(
     department_ids = _parse_department_ids(departments) if restricted else []
     contents = await file.read()
     loop = asyncio.get_running_loop()
+    # In this request's context, so the audit log gets the client's address (app/audit.py).
+    context = contextvars.copy_context()
     return await loop.run_in_executor(
         _INGEST_EXECUTOR,
-        functools.partial(_ingest_upload, file.filename, contents, current_user, replace, restricted, department_ids),
+        functools.partial(context.run, _ingest_upload, file.filename, contents, current_user, replace, restricted,
+                          department_ids),
     )
 
 
@@ -463,6 +469,11 @@ def _ingest_upload(filename, contents: bytes, current_user, replace: bool = Fals
 
         if replacing:
             _retire_replaced(replacing["document_id"], company_id, company_namespace)
+        audit.record(requested_info, "document.uploaded", target_type="document", target_id=doc_id,
+                     target_label=safe_filename,
+                     details={"version": doc.version, "replaced": bool(replacing), "chunks": chunk_count,
+                              "restricted": restricted or None,
+                              "departments": audit.department_names(company_id, department_ids) if restricted else None})
 
         # --------------------------------------------------
         # Success
@@ -491,6 +502,15 @@ def _ingest_upload(filename, contents: bytes, current_user, replace: bool = Fals
 
 
 
+
+
+def _record_document(actor: dict, action: str, document_id: str) -> None:
+    try:
+        filename = get_filename(actor["company_id"], document_id)
+    except Exception:
+        logger.warning("Could not read the file name of document %s for the audit log", document_id)
+        filename = None
+    audit.record(actor, action, target_type="document", target_id=document_id, target_label=filename)
 
 
 @admin_router.get("/documents")
@@ -594,6 +614,7 @@ def archive_documents(
             )
 
         invalidate_document(company_id, document_id)
+        _record_document(requested_info, "document.archived", document_id)
 
         return {
             "status": True,
@@ -743,6 +764,7 @@ def unarchive_documents(
         # -----------------------------------
         # 8. Success
         # -----------------------------------
+        _record_document(requested_info, "document.restored", document_id)
 
         return {
             "status": True,
@@ -812,6 +834,7 @@ def delete_documents(
         if delete_docs is False:
             raise HTTPException(status_code=404,detail="Document is Not Found")
         invalidate_document(company_id, document_id)
+        _record_document(requested_info, "document.deleted", document_id)
 
         return {
             "status": True,

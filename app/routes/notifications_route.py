@@ -6,6 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from app import audit
 from app.auth.user_auth import caller_profile, require_admin, require_hr_admin
 from app.database.crud import notifications_crud
 from app.database.crud.users_crud import get_user_by_id
@@ -99,9 +100,15 @@ def update_report_schedule(body: ReportSchedule, current_user=Depends(require_ad
     timezone_name = (body.timezone or "").strip() or None
     if timezone_name and not schedule.is_known_timezone(timezone_name):
         raise HTTPException(status_code=422, detail="Unknown time zone.")
+    before = audit.lookup(notifications_crud.get_company, profile["company_id"])
     company = notifications_crud.save_report_schedule(profile["company_id"], body.report_day, timezone_name)
     if not company:
         raise HTTPException(status_code=404, detail="Company not found")
+    if before and (before["report_day"], before["timezone"]) != (company["report_day"], company["timezone"]):
+        audit.record(profile, "company.report_schedule_changed", target_type="company",
+                     target_id=company["company_id"], target_label=company["company_name"],
+                     details={"report_day": company["report_day"], "timezone": company["timezone"],
+                              "was": {"report_day": before["report_day"], "timezone": before["timezone"]}})
     return _schedule_response(company)
 
 

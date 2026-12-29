@@ -106,6 +106,8 @@ function PlanTable({ plans, current }: { plans: PlanLimits[]; current: PlanKey }
     feature(t('Document review reminders'), 'review_reminders'),
     feature(t('Approved answers'), 'approved_answers'),
     feature(t('Department documents'), 'department_documents'),
+    feature(t('Audit log'), 'audit_log'),
+    feature(t('Google and Microsoft sign-in'), 'sso'),
   ];
   return (
     <Table>

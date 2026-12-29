@@ -38,7 +38,14 @@ export interface SignUpResponse {
 
 export interface RefreshResponse { success: boolean; access_token: string; refresh_token: string }
 
-export interface InvitationValidation { valid: boolean; email: string; role: Role; company_id: string }
+export interface InvitationValidation {
+  valid: boolean;
+  email: string;
+  role: Role;
+  company_id: string;
+  /** Whether it can (available) or must (required) be accepted with Google or Microsoft (Max plan). */
+  sso?: { available: boolean; required: boolean };
+}
 export interface InvitedSignupRequest { token: string; password: string; full_name: string }
 export interface InvitedSignupResponse { full_name: string; email: string; message: string }
 
@@ -156,7 +163,9 @@ export type PlanFeature =
   | 'weekly_report'
   | 'review_reminders'
   | 'approved_answers'
-  | 'department_documents';
+  | 'department_documents'
+  | 'audit_log'
+  | 'sso';
 
 /** A plan's limits (app/plans.py). `members: null` is unlimited. */
 export interface PlanLimits {
@@ -379,3 +388,39 @@ export interface ApprovedAnswerMatch {
   questions: string[];
   answer: string;
 }
+
+/** A way to sign in other than a password (GET /auth/sso/providers): Supabase's provider name. */
+export type SsoProviderId = 'google' | 'azure';
+export interface SsoProvider { id: SsoProviderId; name: string }
+
+/** POST /auth/sso/complete: a session, like /signin; `joined` says how the person just joined, if they did. */
+export interface SsoSignInResponse extends SignInResponse { joined: 'invitation' | 'domain' | null }
+
+/** GET/PUT /company/sso: the company's Google and Microsoft sign-in settings (admins, Max plan). */
+export interface SsoSettings {
+  providers: SsoProvider[];
+  sso_required: boolean;
+  sso_domain: string | null;
+  /** Work domains the admin has signed in with Google or Microsoft at (proof it's theirs). */
+  verified_domains: string[];
+  plan_allows: boolean;
+}
+
+export type AuditArea = 'auth' | 'member' | 'document' | 'department' | 'approved_answer' | 'company' | 'export';
+
+/** One audit log entry (GET /audit-log, admins, Max plan). */
+export interface AuditEntry {
+  id: string;
+  at: string;
+  action: string;
+  area: AuditArea;
+  /** Who did it, as they were then; null for a failed sign-in or Leadger itself. */
+  actor: { user_id: string | null; name: string | null; email: string | null; role: Role | null } | null;
+  target: { type: string | null; id: string | null; label: string | null } | null;
+  details: Record<string, unknown>;
+  ip: string | null;
+}
+
+export interface AuditPage { entries: AuditEntry[]; next_before: string | null }
+export interface AuditActor { user_id: string; name: string | null; email: string | null }
+export interface AuditFilters { area?: AuditArea | null; actor?: string | null; days?: number | null }

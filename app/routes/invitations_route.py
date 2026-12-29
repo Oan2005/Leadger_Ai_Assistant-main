@@ -9,6 +9,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from app import audit
 from app.auth.user_auth import require_admin
 from app.database.crud.invitation_crud import RevokeOutcome, list_company_invitations, revoke_invitation
 from app.database.crud.users_crud import get_user_by_id
@@ -25,11 +26,15 @@ _REVOKE_REFUSED = {
 }
 
 
-def _admin_company_id(current_user) -> str:
+def _admin(current_user) -> dict:
     admin = caller_profile(current_user, get_user_by_id)
     if admin is None:
         raise HTTPException(status_code=404, detail="User not found.")
-    return str(admin["company_id"])
+    return admin
+
+
+def _admin_company_id(current_user) -> str:
+    return str(_admin(current_user)["company_id"])
 
 
 @invitations_route.get("/admin/invitations", response_model=InvitationListResponse)
@@ -44,7 +49,8 @@ def list_invitations(current_user=Depends(require_admin)):
 
 @invitations_route.post("/admin/invitations/{invitation_id}/revoke", response_model=RevokeInvitationResponse)
 def revoke(invitation_id: UUID, current_user=Depends(require_admin)):
-    company_id = _admin_company_id(current_user)
+    admin = _admin(current_user)
+    company_id = str(admin["company_id"])
     try:
         outcome, invitation = revoke_invitation(str(invitation_id), company_id, revoked_by=str(current_user.id))
     except Exception:
@@ -56,4 +62,6 @@ def revoke(invitation_id: UUID, current_user=Depends(require_admin)):
         raise HTTPException(status_code=status_code, detail=detail)
 
     logger.info("Invitation %s revoked by %s", invitation_id, current_user.id)
+    audit.record(admin, "member.invitation_revoked", target_type="invitation", target_id=invitation_id,
+                 target_label=(invitation or {}).get("email"), details={"role": (invitation or {}).get("role")})
     return {"success": True, "invitation": invitation}

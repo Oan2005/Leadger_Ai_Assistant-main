@@ -12,7 +12,7 @@ from app.database.db_connection import connect_to_database
 # column in it belongs to the caller and the caller's own company. Profile columns are NULL for
 # an auth user without an app profile, which callers treat exactly as get_user_by_id() -> None.
 _REQUEST_CONTEXT_SQL = """
-    SELECT u.user_id, u.company_id, u.full_name, u.email, u.role, u.phone, c.namespace
+    SELECT u.user_id, u.company_id, u.full_name, u.email, u.role, u.phone, c.namespace, c.plan, c.sso_required
     FROM auth.sessions s
     JOIN auth.users au ON au.id = s.user_id
     LEFT JOIN public.users u ON u.user_id = s.user_id
@@ -28,12 +28,14 @@ _PROFILE_COLUMNS = ("user_id", "company_id", "full_name", "email", "role", "phon
 
 def load_request_context(user_id: str, session_id: str) -> dict | None:
     """None when the session is no longer valid. Otherwise ``{"profile": dict | None,
-    "namespace": str | None}``, where ``profile`` has exactly the keys get_user_by_id() returns."""
+    "namespace", "plan", "sso_required"}``, where ``profile`` has exactly the keys get_user_by_id()
+    returns and the rest describe the caller's company (None without a profile)."""
     with connect_to_database(autocommit=True) as conn, conn.cursor() as cur:
         cur.execute(_REQUEST_CONTEXT_SQL, (session_id, user_id))
         row = cur.fetchone()
     if row is None:
         return None
     if row[0] is None:
-        return {"profile": None, "namespace": None}
-    return {"profile": dict(zip(_PROFILE_COLUMNS, row[:6])), "namespace": row[6]}
+        return {"profile": None, "namespace": None, "plan": None, "sso_required": False}
+    return {"profile": dict(zip(_PROFILE_COLUMNS, row[:6])), "namespace": row[6], "plan": row[7],
+            "sso_required": bool(row[8])}

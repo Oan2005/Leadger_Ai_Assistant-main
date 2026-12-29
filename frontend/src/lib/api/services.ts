@@ -1,6 +1,12 @@
 import { api, ApiError, downloadFile, streamEvents, uploadFile } from './client';
 import { toAnalytics, toDashboard, toFlagged, toMembers, toStorage } from './normalize';
 import type {
+  AuditActor,
+  AuditFilters,
+  AuditPage,
+  SsoProvider,
+  SsoSettings,
+  SsoSignInResponse,
   ApprovedAnswer,
   ApprovedAnswerChanges,
   ApprovedAnswerMatch,
@@ -263,4 +269,26 @@ export const approvedAnswersApi = {
   /** Which approved answer an employee asking `question` would get; null when the assistant would answer itself. */
   try: async (question: string) =>
     (await api<{ match: ApprovedAnswerMatch | null }>('/approved-answers/try', { method: 'POST', json: { question } })).match,
+};
+
+/** Google and Microsoft sign-in (app/auth/sso.py). */
+export const ssoApi = {
+  providers: async () => (await api<{ providers: SsoProvider[] }>('/auth/sso/providers', { auth: false })).providers,
+  /** The provider's sign-in address; the browser goes there next. */
+  start: (provider: string, codeChallenge: string) =>
+    api<{ url: string }>('/auth/sso/start', { method: 'POST', json: { provider, code_challenge: codeChallenge }, auth: false }),
+  complete: (code: string, codeVerifier: string) =>
+    api<SsoSignInResponse>('/auth/sso/complete', { method: 'POST', json: { code, code_verifier: codeVerifier }, auth: false }),
+  settings: () => api<SsoSettings>('/company/sso'),
+  save: (body: { sso_required: boolean; sso_domain: string | null }) => api<SsoSettings>('/company/sso', { method: 'PUT', json: body }),
+};
+
+const auditQuery = (f: AuditFilters) => ({ area: f.area ?? undefined, actor: f.actor ?? undefined, days: f.days ?? undefined });
+
+/** The audit log (admins, Max plan). */
+export const auditApi = {
+  list: (filters: AuditFilters, before?: string | null) =>
+    api<AuditPage>('/audit-log', { query: { ...auditQuery(filters), before: before ?? undefined } }),
+  actors: async () => (await api<{ actors: AuditActor[] }>('/audit-log/actors')).actors,
+  csv: (filters: AuditFilters) => downloadFile('/exports/audit-log.csv', auditQuery(filters)),
 };

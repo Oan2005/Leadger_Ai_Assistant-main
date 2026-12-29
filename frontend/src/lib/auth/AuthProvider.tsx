@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/lib/api/client';
-import { authApi } from '@/lib/api/services';
-import type { CurrentUser } from '@/lib/api/types';
+import { authApi, ssoApi } from '@/lib/api/services';
+import type { CurrentUser, SignInResponse } from '@/lib/api/types';
 import { normalizeRole } from '@/lib/roles';
 import type { KnownRole } from '@/lib/api/types';
 import { tokenStore } from './tokens';
@@ -17,6 +17,8 @@ interface AuthContextValue {
   /** Set when the session ended on its own (expired refresh token); shown on the sign-in page. */
   sessionNotice: string | null;
   signIn: (email: string, password: string) => Promise<CurrentUser>;
+  /** Finishes a Google or Microsoft sign-in (lib/auth/sso.ts) with the code the provider sent back. */
+  signInWithSso: (code: string, codeVerifier: string) => Promise<CurrentUser>;
   signOut: () => Promise<void>;
   endLocalSession: (notice?: string) => void;
   retry: () => void;
@@ -49,7 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(
-    () => tokenStore.onExpired(() => endLocalSession(/* i18n */ 'Your session expired. Please sign in again.')),
+    () => tokenStore.onExpired((notice) => endLocalSession(notice ?? /* i18n */ 'Your session expired. Please sign in again.')),
     [endLocalSession],
   );
 
@@ -58,9 +60,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (hasSession && me.isSuccess && !me.data) endLocalSession(/* i18n */ 'Your account is no longer available in this workspace.');
   }, [hasSession, me.isSuccess, me.data, endLocalSession]);
 
-  const signIn = useCallback(
-    async (email: string, password: string) => {
-      const res = await authApi.signIn({ email, password });
+  const startSession = useCallback(
+    async (res: SignInResponse) => {
       tokenStore.set({ access_token: res.access_token, refresh_token: res.refresh_token, user_id: res.user_id });
       try {
         const user = await authApi.me();
@@ -75,6 +76,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     },
     [qc],
+  );
+
+  const signIn = useCallback(
+    async (email: string, password: string) => startSession(await authApi.signIn({ email, password })),
+    [startSession],
+  );
+
+  const signInWithSso = useCallback(
+    async (code: string, codeVerifier: string) => startSession(await ssoApi.complete(code, codeVerifier)),
+    [startSession],
   );
 
   const signOut = useCallback(async () => {
@@ -101,11 +112,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       error: me.error ? (me.error as Error).message : null,
       sessionNotice,
       signIn,
+      signInWithSso,
       signOut,
       endLocalSession,
       retry: () => void me.refetch(),
     };
-  }, [hasSession, me, sessionNotice, signIn, signOut, endLocalSession]);
+  }, [hasSession, me, sessionNotice, signIn, signInWithSso, signOut, endLocalSession]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

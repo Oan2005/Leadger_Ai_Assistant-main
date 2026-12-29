@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   LifeBuoy,
   MessageSquareText,
+  ScrollText,
   Send,
   UserRound,
   Users,
@@ -62,6 +63,7 @@ export const NAV: NavItem[] = [
   { to: '/invitations', label: /* i18n */ 'Invitations', icon: Send, roles: ['admin'], section: 'manage' },
   { to: '/settings/company', label: /* i18n */ 'Company', icon: Building2, roles: ['admin'], section: 'manage' },
   { to: '/settings/plan', label: /* i18n */ 'Plan & usage', icon: Gauge, roles: ['admin'], section: 'manage' },
+  { to: '/audit-log', label: /* i18n */ 'Audit log', icon: ScrollText, roles: ['admin'], section: 'manage' },
   { to: '/requests', label: /* i18n */ 'My HR requests', icon: LifeBuoy, roles: ['admin', 'hr', 'employee'], section: 'account' },
   { to: '/profile', label: /* i18n */ 'Profile', icon: UserRound, roles: ['admin', 'hr', 'employee'], section: 'account' },
 ];

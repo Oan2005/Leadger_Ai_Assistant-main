@@ -9,6 +9,7 @@ import { Field, Input, PasswordInput } from '@/components/ui/Field';
 import { Alert } from '@/components/ui/Feedback';
 import { Badge } from '@/components/ui/Badge';
 import { Spinner } from '@/components/ui/Spinner';
+import { SsoButtons } from '@/components/auth/SsoButtons';
 import { authApi } from '@/lib/api/services';
 import { errorMessage } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/AuthProvider';
@@ -71,6 +72,9 @@ export default function AcceptInvite() {
 
   const invite = invitation.data;
   const role = normalizeRole(invite.role);
+  // Max plan: the invitation can be accepted with Google or Microsoft, and the workspace may allow nothing else.
+  const ssoAvailable = invite.sso?.available === true;
+  const ssoOnly = invite.sso?.required === true;
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -132,8 +136,21 @@ export default function AcceptInvite() {
         <p className="mt-2 text-[13px] text-ink-3">{roleDescription(role)}</p>
       </div>
 
+      {serverError && <Alert tone="error" className="mb-4">{serverError}</Alert>}
+
+      {ssoAvailable && status !== 'authenticated' && (
+        <div className="mb-5 space-y-3">
+          {ssoOnly && (
+            <p className="text-[13.5px] text-ink-2">
+              {t('Your workspace signs in with Google or Microsoft. Use the account for {email}.', { email: invite.email })}
+            </p>
+          )}
+          <SsoButtons invite alone={ssoOnly} onError={setServerError} />
+        </div>
+      )}
+
+      {!(ssoAvailable && ssoOnly) && (
       <form onSubmit={onSubmit} noValidate className="space-y-4">
-        {serverError && <Alert tone="error">{serverError}</Alert>}
         <Field label={t('Full name')} error={errors.name}>
           {(p) => <Input {...p} autoComplete="name" autoFocus value={name} onChange={(e) => setName(e.target.value)} />}
         </Field>
@@ -147,6 +164,7 @@ export default function AcceptInvite() {
           {busy ? t('Creating your account…') : t('Create account')}
         </Button>
       </form>
+      )}
 
       <p className="mt-8 flex items-center gap-2 border-t border-line pt-6 text-[13px] text-ink-3">
         <CircleSlash className="h-3.5 w-3.5" aria-hidden />

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { analyticsApi, approvedAnswersApi, companyApi, departmentsApi, documentsApi, hrRequestsApi, invitationsApi, notificationsApi, peopleApi, planApi, policyGapsApi } from './api/services';
+import { analyticsApi, approvedAnswersApi, companyApi, departmentsApi, documentsApi, hrRequestsApi, invitationsApi, notificationsApi, peopleApi, planApi, policyGapsApi, ssoApi } from './api/services';
 import type { PlanFeature } from './api/types';
 
 export const qk = {
@@ -20,6 +20,10 @@ export const qk = {
   hrQueue: ['hr-requests', 'queue'] as const,
   approvedAnswers: ['approved-answers'] as const,
   departments: ['departments'] as const,
+  ssoProviders: ['sso-providers'] as const,
+  ssoSettings: ['sso-settings'] as const,
+  auditLog: ['audit-log'] as const,
+  auditActors: ['audit-log', 'actors'] as const,
 };
 
 export const useStorage = (enabled = true) =>
@@ -82,3 +86,11 @@ export const useDepartments = (enabled = true) =>
 /** HR's approved answers (Pro and Max). */
 export const useApprovedAnswers = (enabled = true) =>
   useQuery({ queryKey: qk.approvedAnswers, queryFn: approvedAnswersApi.list, enabled, staleTime: 30_000, retry: 1 });
+
+/** Which "Continue with ..." buttons to show (sign-in and invitation pages, signed out). */
+export const useSsoProviders = () =>
+  useQuery({ queryKey: qk.ssoProviders, queryFn: ssoApi.providers, staleTime: 10 * 60_000, retry: 1 });
+
+/** The company's Google and Microsoft sign-in settings (admins). */
+export const useSsoSettings = (enabled = true) =>
+  useQuery({ queryKey: qk.ssoSettings, queryFn: ssoApi.settings, enabled, staleTime: 60_000, retry: 1 });

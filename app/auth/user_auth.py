@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
+from app.auth import sso_policy
 from app.auth.token_verifier import InvalidToken, verify_access_token
 from app.database.crud.session_crud import load_request_context
 from app.database.crud.users_crud import get_user_by_id
@@ -62,6 +63,13 @@ def get_current_user(
     if context is None:
         logger.info("Rejected access token: session ended")
         raise HTTPException(status_code=401, detail=_INVALID_TOKEN)
+
+    # The company requires Google or Microsoft sign-in (Max plan): a session started with a password
+    # stops working at once, including one from before the setting was turned on.
+    profile = context["profile"]
+    if (profile and sso_policy.required_for(profile["role"], context.get("plan"), context.get("sso_required"))
+            and not sso_policy.signed_in_with_sso(token.claims)):
+        raise HTTPException(status_code=403, detail={"code": "sso_required", "message": sso_policy.SSO_REQUIRED_MESSAGE})
 
     return AuthenticatedUser(
         id=token.user_id,

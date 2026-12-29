@@ -24,6 +24,9 @@ InvalidCredentialsError
 )
 from supabase_auth.errors import AuthApiError
 from app.usage_limits import ensure_room_to_join
+from app import audit
+from app.auth import sso, sso_policy
+from app.database.crud.users_crud import get_user_by_email
 
 logger = logging.getLogger(__name__)
 auth_router: APIRouter = APIRouter(tags=["auth"])
@@ -61,6 +64,12 @@ def sign_up_invited(data: InvitedSignupRequest):
         # 1-3. The invitation must exist and still be pending: not used, revoked or expired
         invitation = require_usable_invitation(data.token)
         hashed_token = invitation["token_hash"]
+        # A workspace that requires Google or Microsoft sign-in (Max plan) takes no new passwords.
+        if sso.invitation_options(str(invitation["company_id"]), invitation["role"])["required"]:
+            raise HTTPException(status_code=403, detail={
+                "code": "sso_required",
+                "message": "Your workspace signs in with Google or Microsoft. Accept the invitation with one of them.",
+            })
         # Before any account is created: the company may have shrunk its plan since the invitation.
         ensure_room_to_join(invitation["company_id"])
 
@@ -123,6 +132,12 @@ def sign_up_invited(data: InvitedSignupRequest):
         except Exception:
             logger.exception("Could not add invited user %s to the invitation's departments", user_id)
 
+        member = {"user_id": user_id, "company_id": str(invitation["company_id"]), "full_name": data.full_name,
+                  "email": email, "role": invitation["role"]}
+        audit.record(member, "member.joined", target_type="member", target_id=user_id,
+                     target_label=audit.member_label(member),
+                     details={"via": "invitation", "method": "password", "role": invitation["role"]})
+
         return {
             "full_name": data.full_name,
             "email": email,
@@ -139,6 +154,19 @@ def sign_up_invited(data: InvitedSignupRequest):
             status_code=500,
             detail="Unable to complete account registration."
         )
+def _record_failed_sign_in(email: str) -> None:
+    """A wrong password for a member goes in their company's log (unknown emails belong to no company)."""
+    try:
+        member = get_user_by_email(email)
+    except Exception:
+        logger.warning("Could not look up the account of a failed sign-in")
+        return
+    if member:
+        audit.record(None, "auth.sign_in_failed", company_id=member["company_id"], target_type="member",
+                     target_id=member["user_id"], target_label=audit.member_label(member),
+                     details={"method": "password", "reason": "wrong_password"})
+
+
 @auth_router.post(
     "/signin",
     response_model=SignInResponse,
@@ -167,6 +195,19 @@ def login(data: SignInRequest):
                 detail="User Account Is Not Available."
             )
 
+        # The company requires Google or Microsoft sign-in (Max plan; never for admins).
+        if sso.password_blocked(user_info):
+            try:
+                Supabase_admin.auth.admin.sign_out(auth_response["access_token"], "local")
+            except Exception:
+                logger.warning("Could not end the refused password session of %s", user_info["user_id"])
+            audit.record(None, "auth.sign_in_failed", company_id=user_info["company_id"], target_type="member",
+                         target_id=user_info["user_id"], target_label=audit.member_label(user_info),
+                         details={"method": "password", "reason": "sso_required"})
+            raise HTTPException(status_code=403, detail={"code": "sso_required", "message": sso_policy.SSO_REQUIRED_MESSAGE})
+
+        audit.record(user_info, "auth.signed_in", details={"method": "password"})
+
         # 3. Return clean response
         return {
             "success": True,
@@ -177,6 +218,7 @@ def login(data: SignInRequest):
         }
 
     except InvalidCredentialsError:
+        _record_failed_sign_in(data.email)
         raise HTTPException(
             status_code=401,
             detail="Invalid email or password."
@@ -408,6 +450,10 @@ def create_invitation(
             admin_id=requested_info["user_id"],
             department_ids=data.department_ids,
         )
+        audit.record(requested_info, "member.invited", target_type="invitation", target_label=email,
+                     details={"role": role, "departments": audit.department_names(requested_info["company_id"],
+                                                                                  data.department_ids),
+                              "email_sent": invite.get("email_sent")})
 
         return {
                 "success":True,
@@ -430,4 +476,6 @@ def create_invitation(
 
 @auth_router.get("/company/invite/validate")
 def validate_invite(token:str):
-    return validate_invitation(token)
+    result = validate_invitation(token)
+    # Whether the invitation can (or must) be accepted with Google or Microsoft instead of a password.
+    return {**result, "sso": sso.invitation_options(result["company_id"], result["role"])}

@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = [ROOT / "app" / "database" / "migrations" / name
               for name in ("002_invitation_revocation.sql", "003_invitation_roles.sql",
                            "004_company_namespace_unique_ci.sql", "008_company_plans.sql",
-                           "012_department_documents.sql")]
+                           "012_department_documents.sql", "013_audit_log_and_sso.sql")]
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 
 if not TEST_DATABASE_URL:
@@ -69,7 +69,7 @@ from app.routes.invitations_route import invitations_route  # noqa: E402
 from app import usage_limits  # noqa: E402
 
 BASE_SCHEMA = """
-DROP TABLE IF EXISTS public.document_departments, public.user_departments, public.departments, public.documents,
+DROP TABLE IF EXISTS public.audit_log, public.sso_join_blocks, public.document_departments, public.user_departments, public.departments, public.documents,
                      public.company_daily_usage, public.invitations, public.users, public.companies CASCADE;
 DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon; END IF;
@@ -387,7 +387,9 @@ class InvitationLinkTests(InvitationTestCase):
     def test_pending_link_validates(self):
         res = self.validate(self.pending.token)
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.json(), {"valid": True, "email": self.pending.email, "role": "employee", "company_id": self.company_a})
+        self.assertEqual(res.json(), {"valid": True, "email": self.pending.email, "role": "employee", "company_id": self.company_a,
+                                      # No Google or Microsoft sign-in on this server (SSO_PROVIDERS is empty in tests).
+                                      "sso": {"available": False, "required": False}})
 
     def test_revoked_link_no_longer_validates(self):
         self.revoke_as(self.admin_a, self.pending.id)

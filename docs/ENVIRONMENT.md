@@ -14,7 +14,7 @@ variables in your shell/deployment environment before running the app.
 | `SMTP_PASSWORD` | For email | For Gmail, a 16-character [app password](https://myaccount.google.com/apppasswords) (requires 2-Step Verification), not your normal password. |
 | `SMTP_FROM` | No | Sender address. Defaults to `SMTP_USER`; Gmail only allows your own address or a verified alias. |
 | `SUPPORT_EMAIL` | No | Where replies to invitation and password-reset emails go, e.g. `support@yourdomain.com`. Defaults to the sender. |
-| `APP_BASE_URL` | No | Public URL of the frontend, used to build invite links and the links in the weekly report and reminder emails. Default `https://numeric-oven-suitcase.ngrok-free.dev`. |
+| `APP_BASE_URL` | No | Public URL of the frontend, used to build invite links, the links in the weekly report and reminder emails, and the address Google and Microsoft send people back to (`APP_BASE_URL/auth/callback`). Default `https://numeric-oven-suitcase.ngrok-free.dev`. |
 | `LLM_CACHE_ENABLED` | No | `false` turns the chat answer cache off. Default on. Needs the table from `app/database/migrations/001_llm_response_cache.sql` and the `sources` column from `005_llm_response_cache_sources.sql`; without them chat still works and the cache just misses. |
 | `ANALYSIS_MODEL` | No | OpenRouter model for the background conversation analysis. Default `google/gemini-2.5-flash-lite`, with `openai/gpt-oss-20b` as fallback. Uses `OPENAI_API_KEY`, like chat. Conversations whose analysis failed can be analysed later with `python scripts/backfill_analysis.py`. |
 | `LLM_CACHE_SEMANTIC` | No | `false` keeps only exact-question hits. Default on. |
@@ -25,6 +25,9 @@ variables in your shell/deployment environment before running the app.
 | `APPROVED_ANSWERS_ENABLED` | No | `false` stops chat from giving HR's approved answers (Pro and Max plans); every question then goes to the assistant as before. Default on. Needs the tables from `app/database/migrations/011_approved_answers.sql`; without them chat still works and simply finds no approved answer. |
 | `APPROVED_ANSWERS_CLOSE_MATCHES` | No | `false` gives an approved answer only when the question matches one of its questions word for word (after normalising case and punctuation). Default on: a reworded question (similarity at least `0.75`) gets it too, after a one-word check by `google/gemini-2.5-flash-lite` that both ask the same thing. If that check fails or times out, only exact matches are used. Calibrated with `python -m scripts.approved_answers_calibration.run --llm`. |
 | `ANSWER_CHECK_RATE_PER_HOUR` | No | How many questions one HR user or admin can test with "Try a question" on the Approved answers page per hour. Default `60`. |
+| `SSO_PROVIDERS` | No | Which "Continue with ..." buttons the sign-in page shows (Max plan): `google`, `azure` (Microsoft) or `google,azure`. Default empty: no buttons, and admins can't turn the feature on. Each provider must also be set up in Supabase first; see `docs/SSO_SETUP.md`. |
+| `AUDIT_LOG_ENABLED` | No | `false` stops the app from writing the audit log. Default on. The log is written on every plan (so a company that upgrades already has its history); only reading it needs Max. Needs the table from `app/database/migrations/013_audit_log_and_sso.sql`; without it actions still work and nothing is recorded. |
+| `AUDIT_RETENTION_DAYS` | No | Audit log entries older than this are removed (checked at most every 6 hours). Default `365`; `0` keeps them forever. |
 
 Using Resend's SMTP instead of Gmail: `SMTP_HOST=smtp.resend.com`, `SMTP_PORT=465`,
 `SMTP_USER=resend` (the literal word), `SMTP_PASSWORD=<API key>`, and `SMTP_FROM` on a

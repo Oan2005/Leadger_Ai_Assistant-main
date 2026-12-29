@@ -11,8 +11,10 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from app import audit
 from app.auth.user_auth import caller_profile, require_admin
 from app.database.crud import departments_crud as crud
+from app.database.crud.documents_crud import get_filename
 from app.database.crud.users_crud import get_user_by_id
 from app.plans import DEPARTMENT_DOCUMENTS
 from app.usage_limits import ensure_feature
@@ -40,10 +42,15 @@ class DocumentAccessIn(BaseModel):
     department_ids: list[UUID] = Field(default_factory=list, max_length=crud.MAX_DEPARTMENTS)
 
 
-def _caller(current_user) -> tuple[str, str]:
+def _profile(current_user) -> dict:
     profile = caller_profile(current_user, get_user_by_id)
     if not profile:
         raise HTTPException(status_code=404, detail="User not found.")
+    return profile
+
+
+def _caller(current_user) -> tuple[str, str]:
+    profile = _profile(current_user)
     return str(profile["company_id"]), str(profile["user_id"])
 
 
@@ -88,11 +95,12 @@ def list_departments(current_user=Depends(require_admin)):
 
 @departments_route.post("/departments", status_code=201)
 def create_department(body: DepartmentIn, current_user=Depends(require_admin)):
-    company_id, user_id = _caller(current_user)
+    profile = _profile(current_user)
+    company_id, user_id = str(profile["company_id"]), str(profile["user_id"])
     ensure_feature(company_id, DEPARTMENT_DOCUMENTS)
     name = _clean_name(body.name)
     try:
-        return {"department": crud.create_department(company_id, name, user_id)}
+        department = crud.create_department(company_id, name, user_id)
     except crud.DuplicateDepartment:
         raise _DUPLICATE
     except crud.TooManyDepartments:
@@ -100,14 +108,19 @@ def create_department(body: DepartmentIn, current_user=Depends(require_admin)):
     except Exception:
         logger.exception("Could not create a department for company %s", company_id)
         raise HTTPException(status_code=500, detail=_UNAVAILABLE)
+    audit.record(profile, "department.created", target_type="department", target_id=department["department_id"],
+                 target_label=department["name"])
+    return {"department": department}
 
 
 @departments_route.put("/departments/{department_id}")
 def rename_department(department_id: UUID, body: DepartmentIn, current_user=Depends(require_admin)):
-    company_id, _ = _caller(current_user)
+    profile = _profile(current_user)
+    company_id = str(profile["company_id"])
     ensure_feature(company_id, DEPARTMENT_DOCUMENTS)
     name = _clean_name(body.name)
     try:
+        old_name = audit.department_names(company_id, [department_id])
         department = crud.rename_department(company_id, str(department_id), name)
     except crud.DuplicateDepartment:
         raise _DUPLICATE
@@ -116,6 +129,9 @@ def rename_department(department_id: UUID, body: DepartmentIn, current_user=Depe
         raise HTTPException(status_code=500, detail=_UNAVAILABLE)
     if department is None:
         raise HTTPException(status_code=404, detail=_NOT_FOUND)
+    if old_name and old_name[0] != department["name"]:
+        audit.record(profile, "department.renamed", target_type="department", target_id=department["department_id"],
+                     target_label=department["name"], details={"from": old_name[0]})
     return {"department": department}
 
 
@@ -123,24 +139,33 @@ def rename_department(department_id: UUID, body: DepartmentIn, current_user=Depe
 def delete_department(department_id: UUID, current_user=Depends(require_admin)):
     """Its members leave it. Documents restricted to it stay restricted: those it was the last
     department of become visible to admins and HR only (counted in the result)."""
-    company_id, _ = _caller(current_user)
+    profile = _profile(current_user)
+    company_id = str(profile["company_id"])
     ensure_feature(company_id, DEPARTMENT_DOCUMENTS)
     try:
+        name = audit.department_names(company_id, [department_id])
         result = crud.delete_department(company_id, str(department_id))
     except Exception:
         logger.exception("Could not delete department %s", department_id)
         raise HTTPException(status_code=500, detail=_UNAVAILABLE)
     if result is None:
         raise HTTPException(status_code=404, detail=_NOT_FOUND)
+    audit.record(profile, "department.deleted", target_type="department", target_id=department_id,
+                 target_label=name[0] if name else None,
+                 details={"documents_admin_only": result.get("documents_admin_only")})
     return result
 
 
 @departments_route.put("/company/users/{user_id}/departments")
 def set_member_departments(user_id: UUID, body: DepartmentIds, current_user=Depends(require_admin)):
     """Replaces the person's departments. Takes effect on their next question."""
-    company_id, _ = _caller(current_user)
+    profile = _profile(current_user)
+    company_id = str(profile["company_id"])
     ensure_feature(company_id, DEPARTMENT_DOCUMENTS)
     ids = check_departments(company_id, body.department_ids)
+    # Only the audit entry needs what they had before.
+    known = audit.lookup(crud.member_departments, company_id)
+    before = known.get(str(user_id), []) if known is not None else None
     try:
         department_ids = crud.set_member_departments(company_id, str(user_id), ids)
     except Exception:
@@ -148,6 +173,12 @@ def set_member_departments(user_id: UUID, body: DepartmentIds, current_user=Depe
         raise HTTPException(status_code=500, detail=_UNAVAILABLE)
     if department_ids is None:
         raise HTTPException(status_code=404, detail="Member not found.")
+    if before is None or sorted(before) != sorted(department_ids):
+        member = audit.lookup(get_user_by_id, str(user_id))
+        audit.record(profile, "member.departments_changed", target_type="member", target_id=user_id,
+                     target_label=audit.member_label(member),
+                     details={"departments": audit.department_names(company_id, department_ids),
+                              "was": audit.department_names(company_id, before) if before is not None else None})
     return {"user_id": str(user_id), "department_ids": department_ids}
 
 
@@ -155,7 +186,8 @@ def set_member_departments(user_id: UUID, body: DepartmentIds, current_user=Depe
 def set_document_access(document_id: UUID, body: DocumentAccessIn, current_user=Depends(require_admin)):
     """Who can get answers from a document. Takes effect on the next question. Restricting needs the
     Max plan; making a document visible to everyone again works on any plan."""
-    company_id, _ = _caller(current_user)
+    profile = _profile(current_user)
+    company_id = str(profile["company_id"])
     ids: list[str] = []
     if body.restricted:
         ensure_feature(company_id, DEPARTMENT_DOCUMENTS)
@@ -167,4 +199,15 @@ def set_document_access(document_id: UUID, body: DocumentAccessIn, current_user=
         raise HTTPException(status_code=500, detail="The document’s access couldn’t be changed. Please try again.")
     if result is None:
         raise HTTPException(status_code=404, detail="Document not found.")
+    audit.record(profile, "document.access_changed", target_type="document", target_id=document_id,
+                 target_label=_filename(company_id, document_id),
+                 details={"restricted": body.restricted, "departments": audit.department_names(company_id, ids)})
     return result
+
+
+def _filename(company_id: str, document_id) -> str | None:
+    try:
+        return get_filename(company_id, str(document_id))
+    except Exception:
+        logger.warning("Could not read the file name of document %s for the audit log", document_id)
+        return None

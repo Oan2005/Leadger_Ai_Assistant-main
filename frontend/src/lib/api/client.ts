@@ -12,6 +12,13 @@ export class ApiError extends Error {
 
 const BASE = (import.meta.env.VITE_API_BASE_URL ?? '/api').replace(/\/$/, '');
 const NETWORK_MESSAGE = "Can't reach the Leadger server. Check that the backend is running and try again.";
+/** The company requires Google or Microsoft sign-in, and this session started with a password. */
+const SSO_REQUIRED = /* i18n */ 'Your workspace signs in with Google or Microsoft. Use one of those buttons to sign in.';
+
+function isSsoRequired(body: unknown): boolean {
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  return !!detail && typeof detail === 'object' && (detail as { code?: unknown }).code === 'sso_required';
+}
 
 type Query = Record<string, string | number | undefined | null>;
 
@@ -45,7 +52,9 @@ function tooManyRequests(retryAfter: string | null): string {
 function planLimitMessage(body: unknown): string | null {
   const detail = (body as { detail?: unknown } | null)?.detail;
   if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return null;
-  const { code, limit, resets_at, feature } = detail as { code?: unknown; limit?: unknown; resets_at?: unknown; feature?: unknown };
+  const { code, limit, resets_at, feature, email, domain } = detail as {
+    code?: unknown; limit?: unknown; resets_at?: unknown; feature?: unknown; email?: unknown; domain?: unknown;
+  };
   const n = typeof limit === 'number' ? formatNumber(limit) : null;
   switch (code) {
     case 'daily_question_limit': {
@@ -62,9 +71,20 @@ function planLimitMessage(body: unknown): string | null {
     case 'storage_limit':
       return t('This upload would go over your plan’s storage limit. Delete documents you no longer need to make room.');
     case 'plan_feature':
-      return feature === 'department_documents'
+      return feature === 'department_documents' || feature === 'audit_log' || feature === 'sso'
         ? t('This is part of the Max plan. Ask your administrator about upgrading.')
         : t('This is part of the Pro and Max plans. Ask your administrator about upgrading.');
+    // Google and Microsoft sign-in (app/auth/sso.py).
+    case 'sso_required':
+      return t(SSO_REQUIRED);
+    case 'no_workspace':
+      return typeof email === 'string'
+        ? t('No workspace has invited {email} yet. Ask your administrator for an invitation.', { email })
+        : null;
+    case 'domain_unverified':
+      return typeof domain === 'string'
+        ? t('Sign in once with your Google or Microsoft account at {domain} to show that it’s your company’s domain, then try again.', { domain })
+        : null;
     default:
       return null;
   }
@@ -163,6 +183,8 @@ async function request(path: string, opts: RequestOptions): Promise<Response> {
   if (!res.ok) {
     const body = await parseBody(res);
     if (res.status === 401 && auth) tokenStore.notifyExpired();
+    // A password session in a workspace that now requires Google or Microsoft: back to sign-in, with why.
+    else if (res.status === 403 && auth && isSsoRequired(body)) tokenStore.notifyExpired(SSO_REQUIRED);
     const message =
       planLimitMessage(body) ?? (res.status === 429 ? tooManyRequests(res.headers.get('Retry-After')) : messageFrom(body, res.status));
     throw new ApiError(res.status, message, body);
@@ -255,6 +277,7 @@ export function uploadFile<T>(path: string, file: File, onProgress: (fraction: n
       result = await attempt();
     }
     if (result.status === 401) tokenStore.notifyExpired();
+    else if (result.status === 403 && isSsoRequired(result.body)) tokenStore.notifyExpired(SSO_REQUIRED);
     if (result.status < 200 || result.status >= 300) {
       const message =
         planLimitMessage(result.body) ?? (result.status === 429 ? tooManyRequests(result.retryAfter) : messageFrom(result.body, result.status));

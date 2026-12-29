@@ -10,6 +10,8 @@ from ..database.crud.company_crud import get_company_owner_id, get_namespace_by_
 from ..database.crud import departments_crud
 from ..database.crud.users_crud import get_user_by_id
 from ..supabase_client_package.supabase_connection import Supabase_admin
+from .. import audit
+from ..database.crud.company_crud import get_company_by_id
 
 logger = logging.getLogger(__name__)
 
@@ -89,9 +91,16 @@ def change_company_name(new_name:str,current_user = Depends(require_admin)):
     if check_company_existence(requested_person["company_id"]) is False:
         raise HTTPException(status_code=404, detail="Company does not exist")
     requested_company = requested_person["company_id"]
+    before = audit.lookup(get_company_by_id, requested_company)
     update_request = update_company_name(requested_company,new_name)
     if update_request is False:
         raise HTTPException(status_code=409, detail="Company name already exists")
+    if isinstance(update_request, dict) and update_request.get("success"):
+        old_name = before.get("company_name") if isinstance(before, dict) else None
+        if old_name != update_request["company_name"]:
+            audit.record(requested_person, "company.renamed", target_type="company", target_id=requested_company,
+                         target_label=update_request["company_name"],
+                         details={"from": old_name, "to": update_request["company_name"]})
     return update_request
 
 

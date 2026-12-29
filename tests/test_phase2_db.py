@@ -180,7 +180,7 @@ class RequestContextTests(AuthDbTestCase):
     def test_auth_user_without_a_profile_behaves_as_before(self):
         orphan = str(uuid.uuid4())
         run_sql("INSERT INTO auth.users (id, email) VALUES (%s, 'orphan@nowhere.example.com')", (orphan,))
-        self.assertEqual(self.context_of(orphan), {"profile": None, "namespace": None})
+        self.assertEqual(self.context_of(orphan), {"profile": None, "namespace": None, "plan": None, "sso_required": False})
         res = self.client.post("/company/users/me", headers=self.bearer(orphan))
         self.assertEqual((res.status_code, res.json()), (200, None))  # get_user_by_id -> None, as before
         self.assertEqual(self.client.get("/admin/invitations", headers=self.bearer(orphan)).status_code, 403)

@@ -124,6 +124,18 @@ def employee_update(
         }
 
 
+def get_user_by_email(email: str) -> dict | None:
+    """The users row (get_user_by_id's keys) of the person with this email, in any company."""
+    with connect_to_database(autocommit=True) as con, con.cursor() as cur:
+        cur.execute(
+            """SELECT user_id, company_id, full_name, email, role, phone FROM users
+               WHERE LOWER(TRIM(email)) = LOWER(TRIM(%s)) LIMIT 1;""",
+            (email,),
+        )
+        row = cur.fetchone()
+    return dict(zip(["user_id", "company_id", "full_name", "email", "role", "phone"], row)) if row else None
+
+
 def admin_update_employee(
     user_id: str,
     company_id: str,

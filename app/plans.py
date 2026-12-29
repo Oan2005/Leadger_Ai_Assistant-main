@@ -27,10 +27,16 @@ APPROVED_ANSWERS = "approved_answers"  # HR's answers the assistant reuses (app/
 # restrictions are enforced on every plan, so a downgrade never opens a document to everyone; only
 # setting them up needs this feature.
 DEPARTMENT_DOCUMENTS = "department_documents"
-FEATURES = (POLICY_GAPS, EXPORTS, WEEKLY_REPORT, REVIEW_REMINDERS, APPROVED_ANSWERS, DEPARTMENT_DOCUMENTS)
+# The audit log page (app/routes/audit_route.py). Entries are recorded on every plan.
+AUDIT_LOG = "audit_log"
+# Signing in with Google or Microsoft, joining by email domain, and requiring it (app/auth/sso.py).
+# On a plan without it, "require" stops applying, so a downgrade never locks anyone out.
+SSO = "sso"
+FEATURES = (POLICY_GAPS, EXPORTS, WEEKLY_REPORT, REVIEW_REMINDERS, APPROVED_ANSWERS, DEPARTMENT_DOCUMENTS,
+            AUDIT_LOG, SSO)
 
 _PRO_FEATURES = frozenset({POLICY_GAPS, EXPORTS, WEEKLY_REPORT, REVIEW_REMINDERS, APPROVED_ANSWERS})
-_MAX_FEATURES = _PRO_FEATURES | {DEPARTMENT_DOCUMENTS}
+_MAX_FEATURES = _PRO_FEATURES | {DEPARTMENT_DOCUMENTS, AUDIT_LOG, SSO}
 
 
 @dataclass(frozen=True)

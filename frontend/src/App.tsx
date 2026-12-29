@@ -9,6 +9,7 @@ import Register from '@/pages/auth/Register';
 import AcceptInvite from '@/pages/auth/AcceptInvite';
 import ForgotPassword from '@/pages/auth/ForgotPassword';
 import ResetPassword from '@/pages/auth/ResetPassword';
+import SsoCallback from '@/pages/auth/SsoCallback';
 import Assistant from '@/pages/Assistant';
 import Profile from '@/pages/Profile';
 import MyHrRequests from '@/pages/MyHrRequests';
@@ -25,6 +26,7 @@ const HrInbox = lazy(() => import('@/pages/admin/HrInbox'));
 const PlanUsage = lazy(() => import('@/pages/admin/PlanUsage'));
 const PolicyGaps = lazy(() => import('@/pages/admin/PolicyGaps'));
 const ApprovedAnswers = lazy(() => import('@/pages/admin/ApprovedAnswers'));
+const AuditLog = lazy(() => import('@/pages/admin/AuditLog'));
 const AnalyticsReport = lazy(() => import('@/pages/reports/AnalyticsReport'));
 
 function PageFallback() {
@@ -46,6 +48,8 @@ const router = createBrowserRouter([
   },
   // Opened from the reset email, signed in or not.
   { path: '/reset-password', element: <ResetPassword /> },
+  // Where Google or Microsoft sends people back to; it signs them in, so it can't be PublicOnly.
+  { path: '/auth/callback', element: <SsoCallback /> },
   // The backend's invitation email links to /company/invite/validate?token=…, so both paths open the same page.
   { path: '/invite', element: <AcceptInvite /> },
   { path: '/company/invite/validate', element: <AcceptInvite /> },
@@ -99,6 +103,7 @@ const router = createBrowserRouter([
                   { path: '/invitations', element: <Invitations /> },
                   { path: '/settings/company', element: <CompanySettings /> },
                   { path: '/settings/plan', element: <PlanUsage /> },
+                  { path: '/audit-log', element: <AuditLog /> },
                 ],
               },
             ],

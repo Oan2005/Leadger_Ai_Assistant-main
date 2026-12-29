@@ -32,6 +32,10 @@ os.environ.update({
     "SCHEDULED_EMAILS_ENABLED": "false",
     # No approved-answer lookups (a database query) in chat tests; tests of the feature turn it on.
     "APPROVED_ANSWERS_ENABLED": "false",
+    # No audit log writes (a database query) from other features' tests; tests/test_audit*.py turn it on.
+    "AUDIT_LOG_ENABLED": "false",
+    # No Google/Microsoft sign-in buttons unless a test turns them on.
+    "SSO_PROVIDERS": "",
 })
 
 

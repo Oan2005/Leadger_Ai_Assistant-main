@@ -103,6 +103,9 @@ Open `https://example.com` to check.
 
 - **Supabase → Authentication → URL Configuration:** set **Site URL** to `https://example.com` and
   add it to **Redirect URLs**. Otherwise password-reset links point to localhost.
+- **Google and Microsoft sign-in (optional, Max plan):** also add `https://example.com/auth/callback`
+  to **Redirect URLs**, set up the providers and set `SSO_PROVIDERS`. Step by step in
+  `docs/SSO_SETUP.md`.
 - **Email:** with Resend (or another provider), verify the domain by adding the DNS records it gives
   you in Cloudflare, then set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM`
   in `.env` and restart the container.

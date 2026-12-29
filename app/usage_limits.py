@@ -160,7 +160,11 @@ _FEATURE_NAMES = {
     "review_reminders": "Document review reminders",
     "approved_answers": "Approved answers",
     "department_documents": "Department documents",
+    "audit_log": "The audit log",
+    "sso": "Google and Microsoft sign-in",
 }
+# Named in the singular: "... is part of".
+_SINGULAR_FEATURES = {"audit_log", "sso"}
 
 
 def _plans_with(feature: str) -> str:
@@ -188,7 +192,8 @@ def ensure_feature(company_id: str, feature: str) -> None:
             "code": "plan_feature",
             "feature": feature,
             "plan": plan.key,
-            "message": f"{_FEATURE_NAMES.get(feature, feature)} are part of {_plans_with(feature)}.",
+            "message": f"{_FEATURE_NAMES.get(feature, feature)} {'is' if feature in _SINGULAR_FEATURES else 'are'} "
+                       f"part of {_plans_with(feature)}.",
         },
     )
 

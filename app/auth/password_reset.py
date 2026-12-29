@@ -20,6 +20,8 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, EmailStr, Field
 
+from app import audit
+from app.database.crud.users_crud import get_user_by_id
 from app.features.invitation.routes import APP_BASE_URL, SMTP_FROM, deliver_email
 from app.rate_limit import limit_auth, limit_password_reset
 from app.supabase_client_package.supabase_connection import Supabase_admin, session_auth_client
@@ -118,5 +120,13 @@ def reset_password(body: ResetPasswordRequest):
         Supabase_admin.auth.admin.sign_out(verified.session.access_token, "global")
     except Exception:
         logger.warning("Could not sign out the other sessions of user %s after a password reset", verified.user.id)
+
+    try:
+        profile = get_user_by_id(str(verified.user.id))
+    except Exception:
+        profile = None
+    if profile:
+        audit.record(profile, "auth.password_reset", target_type="member", target_id=profile["user_id"],
+                     target_label=audit.member_label(profile))
 
     return {"success": True, "message": "Your password has been changed. Sign in with the new one."}

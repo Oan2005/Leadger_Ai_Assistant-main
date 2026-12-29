@@ -11,6 +11,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from app import audit
 from app.auth.user_auth import caller_profile, require_hr_admin
 from app.database.crud import approved_answers_crud as crud
 from app.database.crud.users_crud import get_user_by_id
@@ -60,6 +61,15 @@ def _caller(current_user) -> tuple[str, str]:
     company_id = str(profile["company_id"])
     ensure_feature(company_id, APPROVED_ANSWERS)
     return company_id, str(profile["user_id"])
+
+
+def _record(current_user, action: str, answer: dict, details: dict | None = None) -> None:
+    """An audit entry naming the answer by its first question."""
+    questions = answer.get("questions") or []
+    first = questions[0] if questions else None
+    label = (first.get("question") if isinstance(first, dict) else first) if first else None
+    audit.record(audit.lookup(caller_profile, current_user, get_user_by_id), action, target_type="approved_answer",
+                 target_id=answer.get("answer_id"), target_label=label, details=details)
 
 
 def _embed(question: str) -> tuple[float, ...]:
@@ -133,6 +143,7 @@ def create_approved_answer(body: AnswerIn, current_user=Depends(require_hr_admin
         logger.exception("Failed to save an approved answer for company %s", company_id)
         raise HTTPException(status_code=500, detail=_UNAVAILABLE)
     logger.info("Approved answer %s created in company %s by %s", created["answer_id"], company_id, user_id)
+    _record(current_user, "approved_answer.created", created)
     return {"answer": created}
 
 
@@ -167,6 +178,11 @@ def update_approved_answer(answer_id: UUID, body: AnswerUpdate, current_user=Dep
     if updated is None:
         raise HTTPException(status_code=404, detail=_NOT_FOUND)
     logger.info("Approved answer %s updated by %s", answer_id, user_id)
+    changed = [field for field, value in (("answer", body.answer), ("questions", body.questions)) if value is not None]
+    if body.active is not None and body.active != current.get("active"):
+        changed.append("active")
+    if changed:
+        _record(current_user, "approved_answer.updated", updated, {"changed": changed, "active": updated.get("active")})
     return {"answer": updated}
 
 
@@ -174,6 +190,7 @@ def update_approved_answer(answer_id: UUID, body: AnswerUpdate, current_user=Dep
 def delete_approved_answer(answer_id: UUID, current_user=Depends(require_hr_admin)):
     company_id, user_id = _caller(current_user)
     try:
+        existing = audit.lookup(crud.get_answer, company_id, str(answer_id))
         deleted = crud.delete_answer(company_id, str(answer_id))
     except Exception:
         logger.exception("Failed to delete approved answer %s", answer_id)
@@ -181,6 +198,7 @@ def delete_approved_answer(answer_id: UUID, current_user=Depends(require_hr_admi
     if not deleted:
         raise HTTPException(status_code=404, detail=_NOT_FOUND)
     logger.info("Approved answer %s deleted by %s", answer_id, user_id)
+    _record(current_user, "approved_answer.deleted", existing or {"answer_id": str(answer_id)})
     return {"deleted": True}
 
 

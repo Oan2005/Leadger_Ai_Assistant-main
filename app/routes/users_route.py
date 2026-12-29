@@ -13,11 +13,28 @@ from ..features.invitation.routes import create_invite_from_admin, validate_invi
 from ..models.pydantic_classes.users_pydantic import UpdateEmployeeByAdminRequest, \
     UpdateEmployeeByAdminResponse, SendInvitationToEmployee, UpdateEmployeeByEmployeeRequest
 from ..models.pydantic_classes.roles import UserRole
+from .. import audit
+from ..database.crud import sso_crud
 import logging
 users_route = APIRouter(tags=['users'])
 logger = logging.getLogger(__name__)
 
 _OWNER_PROTECTED = "This person registered the company, so they can't be removed and stay an administrator."
+
+
+def _record_member_changes(actor: dict, before: dict | None, after: dict) -> None:
+    """Audit entries for a change to someone's details: their role separately, the rest together.
+    ``after`` holds the requested values (None: unchanged)."""
+    if not before or str(before.get("company_id")) != str(actor.get("company_id")):
+        return
+    changes = {field: [before.get(field), value] for field, value in after.items()
+               if value is not None and value != before.get(field)}
+    role = changes.pop("role", None)
+    target = {"target_type": "member", "target_id": before["user_id"], "target_label": audit.member_label(before)}
+    if role:
+        audit.record(actor, "member.role_changed", **target, details={"from": role[0], "to": role[1]})
+    if changes:
+        audit.record(actor, "member.updated", **target, details={"changes": changes})
 
 
 def _protect_owner(user_id: str, company_id: str):
@@ -69,7 +86,16 @@ def delete_user(
 
         _protect_owner(user_id, requester["company_id"])
 
-        return delete_user_by_id(user_id=user_id, company_id=requester["company_id"])
+        result = delete_user_by_id(user_id=user_id, company_id=requester["company_id"])
+        if result.get("success"):
+            audit.record(requester, "member.removed", target_type="member", target_id=user_id,
+                         target_label=audit.member_label(target), details={"role": target["role"]})
+            # They can't come straight back through the company's email domain (Google/Microsoft sign-in).
+            try:
+                sso_crud.block_rejoining(requester["company_id"], target["email"])
+            except Exception:
+                logger.exception("Could not stop removed member %s rejoining by email domain", user_id)
+        return result
 
 
     except HTTPException:
@@ -97,9 +123,11 @@ def update_role(user_id:str,role:UserRole,current_user = Depends(require_admin))
         requested_company = requested_info["company_id"]
         if role != "admin":
             _protect_owner(user_id, requested_company)
+        before = audit.lookup(get_user_by_id, user_id)
         response = change_role(user_id, company_id=requested_company, role=role)
         if response is False:
             raise HTTPException(status_code=403,detail='Failed to Update the User Role')
+        _record_member_changes(requested_info, before, {"role": str(role)})
         return {"message":"User Role Updated Successfully"}
     except HTTPException:
         raise
@@ -151,6 +179,10 @@ def invite_user(
             admin_id=requested_information["user_id"],
             department_ids=data.department_ids,
         )
+        audit.record(requested_information, "member.invited", target_type="invitation", target_label=email,
+                     details={"role": data.role, "resent": True,
+                              "departments": audit.department_names(company_id, data.department_ids),
+                              "email_sent": invite.get("email_sent")})
 
         return {"success": True, "data": {"email": email, "role": data.role}, **invite}
 
@@ -184,6 +216,7 @@ def update_employee_by_admin(
     if data.role is not None and data.role != "admin":
         _protect_owner(employee_id, company_id)
 
+    before = audit.lookup(get_user_by_id, employee_id)
     request = admin_update_employee(
         company_id=company_id,
         user_id=employee_id,
@@ -194,6 +227,9 @@ def update_employee_by_admin(
 
     if not request["success"]:
         raise HTTPException(status_code=404, detail=request["error"])
+
+    _record_member_changes(requested_info, before,
+                           {"full_name": data.full_name, "phone": data.phone, "role": data.role})
 
     return {
         "full_name":data.full_name,
@@ -227,6 +263,8 @@ def update_employee_by_employee(
         )
 
         if request.get("success") is True:
+            _record_member_changes(requested_info, requested_info,
+                                   {"full_name": data.full_name, "phone": data.phone})
             return {
                 "success": True,
                 "message": f"{user_name} updated successfully."

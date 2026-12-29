@@ -42,12 +42,14 @@ export const tokenStore = {
       /* ignore */
     }
   },
-  notifyExpired() {
+  /** Ends the session here; `notice` (an English i18n key) is shown on the sign-in page instead of "session expired". */
+  notifyExpired(notice?: string) {
     tokenStore.clear();
-    window.dispatchEvent(new Event(EXPIRED_EVENT));
+    window.dispatchEvent(new CustomEvent<string | undefined>(EXPIRED_EVENT, { detail: notice }));
   },
-  onExpired(handler: () => void) {
-    window.addEventListener(EXPIRED_EVENT, handler);
-    return () => window.removeEventListener(EXPIRED_EVENT, handler);
+  onExpired(handler: (notice?: string) => void) {
+    const listener = (e: Event) => handler((e as CustomEvent<string | undefined>).detail);
+    window.addEventListener(EXPIRED_EVENT, listener);
+    return () => window.removeEventListener(EXPIRED_EVENT, listener);
   },
 };

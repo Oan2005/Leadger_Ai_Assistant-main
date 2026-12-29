@@ -144,6 +144,15 @@ def delete_documents_from_database(document_id, company_id):
     except Exception as e:
         raise HTTPException(400, str(e))
 
+def get_filename(company_id: str, document_id: str) -> str | None:
+    """A company's document's file name, whatever its status (for the audit log)."""
+    with connect_to_database(autocommit=True) as con, con.cursor() as cur:
+        cur.execute("SELECT filename FROM documents WHERE company_id = %s AND document_id::text = %s",
+                    (company_id, str(document_id)))
+        row = cur.fetchone()
+    return row[0] if row else None
+
+
 def get_documents(company_id:str):
     try:
         with connect_to_database() as conn:

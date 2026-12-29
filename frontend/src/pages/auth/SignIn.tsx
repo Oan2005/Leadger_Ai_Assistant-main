@@ -6,6 +6,7 @@ import { AuthHeading, AuthLayout } from '@/components/layout/AuthLayout';
 import { Button } from '@/components/ui/Button';
 import { Field, Input, PasswordInput } from '@/components/ui/Field';
 import { Alert } from '@/components/ui/Feedback';
+import { SsoButtons } from '@/components/auth/SsoButtons';
 import { useAuth } from '@/lib/auth/AuthProvider';
 import { errorMessage } from '@/lib/api/client';
 import { homePath, normalizeRole } from '@/lib/roles';
@@ -47,9 +48,14 @@ export default function SignIn() {
     <AuthLayout>
       <AuthHeading eyebrow={t('Welcome back')} title={t('Sign in to Leadger')} description={t('Use the email and password for your company workspace.')} />
 
+      {notice && !serverError && <Alert tone="info" className="mb-5">{t(notice)}</Alert>}
+      {serverError && <Alert tone="error" className="mb-5">{serverError}</Alert>}
+
+      <div className="mb-5">
+        <SsoButtons next={from.from && from.from !== '/' ? from.from : undefined} onError={setServerError} />
+      </div>
+
       <form onSubmit={onSubmit} noValidate className="space-y-5">
-        {notice && !serverError && <Alert tone="info">{t(notice)}</Alert>}
-        {serverError && <Alert tone="error">{serverError}</Alert>}
 
         <Field label={t('Work email')} error={errors.email}>
           {(p) => (

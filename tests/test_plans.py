@@ -194,6 +194,8 @@ class ChatDailyLimitTests(unittest.TestCase):
             ("_retrieve", mock.MagicMock(side_effect=lambda q, *a: ("company-1", "user-1", self.docs, None, q, None))),
             ("_analysis_pool", mock.MagicMock()),
             ("reserve_question", self.reserve),
+            ("caller_profile", mock.MagicMock(return_value={"user_id": "user-1", "company_id": "company-1"})),
+            ("_caller_namespace", mock.MagicMock(return_value="ns-1")),
         ):
             p = mock.patch.object(chat, target, value)
             p.start()
@@ -240,6 +242,7 @@ class ChatDailyLimitTests(unittest.TestCase):
     def test_greetings_and_no_document_replies_are_free(self):
         self.used_up()
         self.assertEqual(self.ask(question="hello").status_code, 200)
+        self.reserve.assert_not_called()
         self.assertEqual(self.events(self.stream(question="thanks"))[-1]["type"], "done")
         self.docs = []
         self.assertEqual(self.ask().status_code, 200)

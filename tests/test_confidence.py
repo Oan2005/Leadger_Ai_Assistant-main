@@ -75,6 +75,8 @@ class RouteTests(unittest.TestCase):
             mock.patch.object(chat, "_retrieve", side_effect=lambda q, *a: ("company-1", "user-1", self.docs, "cache-req", q, None)),
             mock.patch.object(chat, "_analysis_pool", self.pool),
             mock.patch.object(chat, "_serve_from_cache", return_value=None),
+            mock.patch.object(chat, "caller_profile", return_value={"user_id": "user-1", "company_id": "company-1"}),
+            mock.patch.object(chat, "_caller_namespace", return_value="ns-1"),
         ]:
             p.start()
             self.addCleanup(p.stop)
@@ -102,7 +104,7 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(self.submitted(chat.response_cache.store)[0][3], 0.45)
 
     def test_a_greeting_gets_the_canned_reply_even_when_a_chunk_passes_the_threshold(self):
-        self.docs = docs(LOW + 0.1)  # a greeting can still match some chunk above the threshold
+        self.docs = docs(LOW + 0.1)  # a greeting would match some chunk above the threshold (never searched now)
         llm = mock.MagicMock(side_effect=AssertionError("the LLM must not be called"))
         with mock.patch.object(chat, "LLM_response", llm):
             res = self.client.post("/employee/question", params={"question": "مرحبا", "session_id": "s1"})

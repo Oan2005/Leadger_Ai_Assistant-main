@@ -108,11 +108,6 @@ class RetrieveTests(unittest.TestCase):
         (_, _, _, english_request, _, _), _ = self.retrieve("is it paid?", HISTORY, "Is maternity leave paid?")
         self.assertNotEqual(cache_request.cache_key, english_request.cache_key)
 
-    def test_greetings_skip_the_rewrite(self):
-        (_, _, _, _, search_question, _), rewrite = self.retrieve("thanks!", HISTORY, "unused")
-        rewrite.assert_not_called()
-        self.assertEqual(search_question, "thanks!")
-
     def test_without_history_the_prefetched_embedding_is_used(self):
         prefetched = Future()
         prefetched.set_result(np.zeros(4, dtype=np.float32))

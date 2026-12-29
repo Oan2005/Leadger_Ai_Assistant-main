@@ -138,6 +138,8 @@ class ChatTurnIdTests(unittest.TestCase):
         for p in [
             mock.patch.object(chat, "_retrieve", side_effect=lambda q, *a: ("company-1", "user-1", docs, None, q, None)),
             mock.patch.object(chat, "_analysis_pool", self.pool),
+            mock.patch.object(chat, "caller_profile", return_value={"user_id": "user-1", "company_id": "company-1"}),
+            mock.patch.object(chat, "_caller_namespace", return_value="ns-1"),
         ]:
             p.start()
             self.addCleanup(p.stop)

@@ -129,10 +129,26 @@ def start_question_embedding(
     Only for a token whose signature, issuer, audience and expiry check out locally: a request
     with a forged or expired token never costs an embedding, and a token that needs Supabase's
     remote check isn't prefetched (that check would otherwise run twice). Authorization is still
-    decided by get_current_user alone; this never grants anything."""
+    decided by get_current_user alone; this never grants anything. Small talk is never embedded:
+    it is answered before any search (_small_talk_turn)."""
+    if small_talk_reply(question) is not None:
+        return None
     if not _PREFETCH_EMBEDDING or credentials is None or not verifies_locally(credentials.credentials):
         return None
     return _EMBEDDING_EXECUTOR.submit(encoder_model.encode, _embedding_text(question))
+
+
+def _caller_scope(current_user) -> tuple[dict, str, str]:
+    """The caller's profile, company id and namespace, from this request's auth context (no query
+    for a real AuthenticatedUser). 404 when the profile or the company is gone."""
+    requested_info = caller_profile(current_user, get_user_by_id)
+    if not requested_info:
+        raise HTTPException(status_code=404, detail="User not found")
+    company_id = requested_info["company_id"]
+    namespace = _caller_namespace(current_user, company_id)
+    if not namespace:
+        raise HTTPException(status_code=404, detail="Company not found")
+    return requested_info, company_id, str(namespace).lower()
 
 
 def _retrieve(question: str, current_user, question_vector: Future | None = None, history=None):
@@ -142,16 +158,7 @@ def _retrieve(question: str, current_user, question_vector: Future | None = None
     is the question made standalone using ``history`` (the question itself when it needs no history),
     and is what gets retrieved, answered and cached. ``approved`` is HR's approved answer for it
     (app/RAG/approved_answers.py), if there is one: then nothing is retrieved (docs is empty)."""
-    requested_info = caller_profile(current_user, get_user_by_id)
-    if not requested_info:
-        raise HTTPException(status_code=404, detail="User not found")
-
-    company_id = requested_info["company_id"]
-    namespace = _caller_namespace(current_user, company_id)
-    if not namespace:
-        raise HTTPException(status_code=404, detail="Company not found")
-
-    namespace = str(namespace).lower()
+    requested_info, company_id, namespace = _caller_scope(current_user)
     # Employees only search the documents they may see (department documents); admins and HR see all.
     role = requested_info.get("role")
     access_future = None
@@ -159,11 +166,8 @@ def _retrieve(question: str, current_user, question_vector: Future | None = None
         access_future = _ACCESS_EXECUTOR.submit(
             document_access.for_person, company_id, requested_info["user_id"], role,
         )
-    # Greetings and thanks get a canned reply whatever came before, so they skip the rewrite and
-    # approved answers.
-    small_talk = small_talk_reply(question) is not None
     search_question = question
-    if history and not small_talk:
+    if history:
         search_question = standalone_question(question, history)
     if search_question != question:
         logger.info("Follow-up question rewritten for retrieval")
@@ -174,13 +178,12 @@ def _retrieve(question: str, current_user, question_vector: Future | None = None
         vector = question_vector.result()
     else:
         vector = encoder_model.encode(_embedding_text(question))
-    if not small_talk:
-        # In the language the employee wrote in, like the reply.
-        approved = approved_answers.find(company_id, search_question, vector, reply_language(question))
-        if approved:
-            if access_future is not None:
-                access_future.cancel()
-            return company_id, requested_info["user_id"], [], None, search_question, approved
+    # In the language the employee wrote in, like the reply.
+    approved = approved_answers.find(company_id, search_question, vector, reply_language(question))
+    if approved:
+        if access_future is not None:
+            access_future.cancel()
+        return company_id, requested_info["user_id"], [], None, search_question, approved
     access = None
     if access_future is not None:
         try:
@@ -299,13 +302,27 @@ def _serve_approved(approved, company_id, session_id, user_id, question, started
             "approved": {"answer_id": approved.answer_id, "updated_at": updated_at}}
 
 
-def _reply_without_llm(question: str, docs: list[dict]) -> tuple[str, float] | None:
-    """A canned reply when the LLM isn't needed: greetings, thanks and goodbyes always (even when
-    some chunk happens to pass the threshold, e.g. "مرحبا" at 0.57), and the standard "contact HR"
-    message when no chunk passed the relevance threshold. None means ask the LLM."""
+def _small_talk_turn(question: str, current_user, session_id: str, conversation_id: str, started: float) -> dict | None:
+    """Greetings, thanks and goodbyes ("hi", "thanks!", "مرحبا"): answered before anything is
+    embedded, searched or looked up, so the reply is immediate. They never reach the LLM and don't
+    count against the daily question limit. The whole message must be small talk
+    (app/RAG/small_talk.py), so "hi, how many leave days do I get?" is still a question. None for
+    anything else."""
     reply = small_talk_reply(question)
-    if reply is not None:
-        return reply, _SMALL_TALK_CONFIDENCE
+    if reply is None:
+        return None
+    requested_info, company_id, _ = _caller_scope(current_user)
+    _analysis_pool.submit(
+        _persist_and_analyse, company_id, session_id, requested_info["user_id"], question,
+        reply, _SMALL_TALK_CONFIDENCE, _elapsed_ms(started), None, [], conversation_id=conversation_id,
+    )
+    return {"answer": reply, "confidence": _SMALL_TALK_CONFIDENCE, "sources": [], "session_id": session_id,
+            "conversation_id": conversation_id, "cached": False}
+
+
+def _no_documents_reply(question: str, docs: list[dict]) -> tuple[str, float] | None:
+    """The standard "contact HR" message when no chunk passed the relevance threshold, without
+    asking the LLM. None means ask the LLM."""
     if not docs:
         return _NO_DOCS_ANSWERS[reply_language(question)], _NO_DOCS_CONFIDENCE
     return None
@@ -313,6 +330,11 @@ def _reply_without_llm(question: str, docs: list[dict]) -> tuple[str, float] | N
 
 def _sse(payload: dict) -> str:
     return f"data: {json.dumps(payload)}\n\n"
+
+
+def _event_stream(events) -> StreamingResponse:
+    return StreamingResponse(events, media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @employee_router.post("/employee/question")
@@ -328,6 +350,9 @@ def employee_chat(
     session_id = session_id or str(uuid.uuid4())
     # This turn's id, returned to the client so it can send the turn to HR (hr_requests_route.py).
     conversation_id = str(uuid.uuid4())
+    small_talk = _small_talk_turn(question, current_user, session_id, conversation_id, started)
+    if small_talk:
+        return small_talk
     company_id, user_id, docs, cache_request, search_question, approved = _retrieve(
         question, current_user, question_vector, context.history if context else None,
     )
@@ -337,7 +362,7 @@ def employee_chat(
         reserve_question(company_id)  # counts like any answer (429 when the day's are used up)
         return _serve_approved(approved, company_id, session_id, user_id, question, started, conversation_id)
 
-    canned = _reply_without_llm(question, docs)
+    canned = _no_documents_reply(question, docs)
     if canned:
         answer, confidence = canned
         _analysis_pool.submit(
@@ -402,11 +427,17 @@ def employee_chat_stream(
     session_id = session_id or str(uuid.uuid4())
     # This turn's id, returned to the client so it can send the turn to HR (hr_requests_route.py).
     conversation_id = str(uuid.uuid4())
+    small_talk = _small_talk_turn(question, current_user, session_id, conversation_id, started)
+    if small_talk:
+        def small_talk_events():
+            yield _sse({"type": "delta", "text": small_talk["answer"]})
+            yield _sse({"type": "done", **small_talk})
+        return _event_stream(small_talk_events())
     company_id, user_id, docs, cache_request, search_question, approved = _retrieve(
         question, current_user, question_vector, context.history if context else None,
     )
     language = reply_language(question)  # the employee's language, also for a rewritten follow-up
-    canned = None if approved else _reply_without_llm(question, docs)
+    canned = None if approved else _no_documents_reply(question, docs)
     # Counted before the response starts, so a used-up daily limit is a plain 429 rather than an
     # event inside a 200 stream. Given back if the answer fails.
     reservation = None if canned else reserve_question(company_id)
@@ -467,8 +498,4 @@ def employee_chat_stream(
         yield _sse({"type": "done", "answer": result["answer"], "confidence": confidence, "sources": sources,
                     "session_id": session_id, "conversation_id": conversation_id, "cached": False})
 
-    return StreamingResponse(
-        events(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
+    return _event_stream(events())

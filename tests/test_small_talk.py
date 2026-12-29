@@ -1,4 +1,4 @@
-"""Small-talk replies for questions with no document above the relevance threshold."""
+"""Small-talk replies: greetings, thanks and goodbyes are answered before any search."""
 import json
 import unittest
 from types import SimpleNamespace
@@ -73,8 +73,12 @@ class NoDocumentsRouteTests(unittest.TestCase):
         self.client = TestClient(app)
         self.pool = mock.MagicMock()
         self.llm = mock.MagicMock(side_effect=AssertionError("the LLM must not be called"))
+        self.retrieve = mock.MagicMock(side_effect=lambda q, *a: ("company-1", "user-1", [], None, q, None))
+        self.profile = mock.MagicMock(return_value={"user_id": "user-1", "company_id": "company-1", "role": "employee"})
         for p in [
-            mock.patch.object(chat, "_retrieve", side_effect=lambda q, *a: ("company-1", "user-1", [], None, q, None)),
+            mock.patch.object(chat, "_retrieve", self.retrieve),
+            mock.patch.object(chat, "caller_profile", self.profile),
+            mock.patch.object(chat, "_caller_namespace", return_value="ns-1"),
             mock.patch.object(chat, "_analysis_pool", self.pool),
             mock.patch.object(chat, "LLM_response", self.llm),
             mock.patch.object(chat, "LLM_response_stream", self.llm),
@@ -98,6 +102,33 @@ class NoDocumentsRouteTests(unittest.TestCase):
         self.assertEqual(support.without_turn_id(self.ask("hello?")), {"answer": greeting, "confidence": small_talk.CONFIDENCE,
                                              "sources": [], "session_id": "s1", "cached": False})
         self.assertEqual(self.persisted(), (greeting, small_talk.CONFIDENCE))
+        args = self.pool.submit.call_args.args
+        self.assertEqual((args[1], args[3], args[4]), ("company-1", "user-1", "hello?"))
+
+    def test_small_talk_never_reaches_retrieval(self):
+        # Retrieval is where the question is rewritten, embedded, matched against approved answers,
+        # searched in Pinecone and looked up in the cache: none of it runs for small talk.
+        for question in ["hello?", "thanks!", "bye", "مرحبا", "شكرا"]:
+            with self.subTest(question=question):
+                self.ask(question)
+                self.stream(question)
+        self.retrieve.assert_not_called()
+
+    def test_a_question_still_goes_through_retrieval(self):
+        self.ask("hi, how many annual leave days do I get?")
+        self.retrieve.assert_called_once()
+
+    def test_small_talk_from_a_removed_member_is_refused(self):
+        self.profile.return_value = None
+        res = self.client.post("/employee/question", params={"question": "hello", "session_id": "s1"})
+        self.assertEqual(res.status_code, 404)
+        self.pool.submit.assert_not_called()
+
+    def test_small_talk_from_a_deleted_company_is_refused(self):
+        with mock.patch.object(chat, "_caller_namespace", return_value=None):
+            res = self.client.post("/employee/question/stream", params={"question": "hello", "session_id": "s1"})
+        self.assertEqual(res.status_code, 404)
+        self.pool.submit.assert_not_called()
 
     def test_unanswerable_question_still_gets_the_contact_hr_reply(self):
         self.assertEqual(support.without_turn_id(self.ask("what is the travel policy for business trips")),
@@ -118,6 +149,32 @@ class NoDocumentsRouteTests(unittest.TestCase):
         events = self.stream("what's the weather today")
         self.assertEqual(support.without_turn_id(events[-1]), {"type": "done", "answer": chat._NO_DOCS_ANSWER,
                                       "confidence": chat._NO_DOCS_CONFIDENCE, "sources": [], "session_id": "s1", "cached": False})
+
+
+class EarlyEmbeddingTests(unittest.TestCase):
+    """The question is embedded while the session is checked, except for small talk."""
+
+    def setUp(self):
+        self.executor = mock.MagicMock()
+        for p in [
+            mock.patch.object(chat, "_EMBEDDING_EXECUTOR", self.executor),
+            mock.patch.object(chat, "_PREFETCH_EMBEDDING", True),
+            mock.patch.object(chat, "verifies_locally", return_value=True),
+        ]:
+            p.start()
+            self.addCleanup(p.stop)
+        self.credentials = SimpleNamespace(credentials="token")
+
+    def test_small_talk_is_not_embedded(self):
+        for question in ["hello?", "thanks!", "مرحبا"]:
+            with self.subTest(question=question):
+                self.assertIsNone(chat.start_question_embedding(question, self.credentials))
+        self.executor.submit.assert_not_called()
+
+    def test_a_question_is_embedded(self):
+        self.assertIs(chat.start_question_embedding("what is the leave policy", self.credentials),
+                      self.executor.submit.return_value)
+        self.executor.submit.assert_called_once()
 
 
 if __name__ == "__main__":

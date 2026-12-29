@@ -5,9 +5,10 @@ small_talk
 Recognizes messages that are only a greeting, thanks or goodbye ("hi", "hello chat how are you",
 "thanks!", "مرحبا") and returns a short friendly reply.
 
-Only used when retrieval found no chunk above the relevance threshold: without it such messages
-would get the "couldn't find relevant information, contact HR" reply. The whole message must be
-small talk, so "hi, how many leave days do I get?" never matches and goes through retrieval as usual.
+Checked first by both chat endpoints (employee_assistant_route._small_talk_turn): small talk is
+answered right after sign-in, before anything is embedded, searched or looked up, and never reaches
+the LLM. The whole message must be small talk, so "hi, how many leave days do I get?" never matches
+and goes through retrieval as usual.
 """
 import re
 import unicodedata

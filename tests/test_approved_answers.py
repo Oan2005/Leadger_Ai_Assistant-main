@@ -257,11 +257,6 @@ class RetrieveTests(unittest.TestCase):
         args = self.find.call_args.args
         self.assertEqual((args[0], args[1], args[3]), ("company-1", "Do unused days roll over?", "en"))
 
-    def test_greetings_never_look_for_one(self):
-        *_, hit = chat._retrieve("thanks!", SimpleNamespace(id="u"))
-        self.assertIsNone(hit)
-        self.find.assert_not_called()
-
     def test_a_follow_up_is_matched_as_its_standalone_question_in_the_language_typed(self):
         with mock.patch.object(chat, "standalone_question", return_value="Is maternity leave paid?"):
             chat._retrieve("هل هي مدفوعة؟", SimpleNamespace(id="u"), None, [{"question": "q", "answer": "a"}])

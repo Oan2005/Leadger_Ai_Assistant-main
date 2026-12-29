@@ -150,8 +150,9 @@ class FakeConverter:
     instances = 0
     usage = Concurrency()
 
-    def __init__(self):
+    def __init__(self, format_options=None):
         FakeConverter.instances += 1
+        self.format_options = format_options
 
     def convert(self, path):
         FakeConverter.usage.run(0.05)
@@ -162,10 +163,17 @@ def load_extraction_module():
     """The real extraction_process.py, with docling replaced by FakeConverter."""
     fake_docling = types.ModuleType("docling.document_converter")
     fake_docling.DocumentConverter = FakeConverter
+    fake_docling.PdfFormatOption = fake_docling.ImageFormatOption = SimpleNamespace
+    fake_formats = types.ModuleType("docling.datamodel.base_models")
+    fake_formats.InputFormat = SimpleNamespace(PDF="pdf", IMAGE="image")
+    fake_options = types.ModuleType("docling.datamodel.pipeline_options")
+    fake_options.PdfPipelineOptions = fake_options.TesseractCliOcrOptions = SimpleNamespace
     spec = importlib.util.spec_from_file_location(
         "extraction_under_test", ROOT / "app" / "RAG" / "ingestion" / "extraction_process.py")
     module = importlib.util.module_from_spec(spec)
-    with mock.patch.dict(sys.modules, {"docling.document_converter": fake_docling}):
+    with mock.patch.dict(sys.modules, {
+            "docling.document_converter": fake_docling, "docling.datamodel.base_models": fake_formats,
+            "docling.datamodel.pipeline_options": fake_options}):
         spec.loader.exec_module(module)
     return module
 
@@ -188,6 +196,19 @@ class DoclingConverterTests(unittest.TestCase):
         self.assertEqual(FakeConverter.instances, 1)
         self.assertEqual(FakeConverter.usage.peak, 1)
         self.assertEqual(len(FakeConverter.usage.threads), 6)
+
+    def test_scans_are_read_by_tesseract_in_arabic_and_english(self):
+        with mock.patch.object(self.module.shutil, "which", return_value="/usr/bin/tesseract"):
+            converter = self.module._build_converter()
+        self.assertEqual(set(converter.format_options), {"pdf", "image"})
+        for option in converter.format_options.values():
+            self.assertEqual(option.pipeline_options.ocr_options.lang, ["ara", "eng"])
+
+    def test_without_tesseract_documents_still_convert_and_a_warning_is_logged(self):
+        with mock.patch.object(self.module.shutil, "which", return_value=None), \
+                self.assertLogs(self.module.logger, "WARNING"):
+            converter = self.module._build_converter()
+        self.assertIsNone(converter.format_options)
 
 
 if __name__ == "__main__":

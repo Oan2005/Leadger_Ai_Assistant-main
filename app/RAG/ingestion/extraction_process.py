@@ -14,9 +14,15 @@ Dependencies:
 """
 
 
+import logging
+import shutil
 import threading
 
-from docling.document_converter import DocumentConverter
+from docling.datamodel.base_models import InputFormat
+from docling.datamodel.pipeline_options import PdfPipelineOptions, TesseractCliOcrOptions
+from docling.document_converter import DocumentConverter, ImageFormatOption, PdfFormatOption
+
+logger = logging.getLogger(__name__)
 
 # One converter for the process: building one loads Docling's pipelines and models, which the
 # previous code repeated for every upload. Docling doesn't document DocumentConverter as safe for
@@ -26,11 +32,29 @@ _converter = None
 _converter_lock = threading.Lock()
 
 
+# Reads scanned pages in Arabic and English (installed in the Dockerfile). Chosen 2026-12-29 over
+# RapidOCR, Docling's default: its default model can't read Arabic, and its Arabic model dropped the
+# numbers ("21 days" became "days"). Known limit: Arabic-Indic digits (\u0660-\u0669) in scans are often
+# misread or lost, and so are some single-digit percentages in Arabic ("7%" became "907").
+_OCR_LANGUAGES = ["ara", "eng"]
+
+
+def _build_converter() -> DocumentConverter:
+    if not shutil.which("tesseract"):
+        logger.warning("Tesseract is not installed: scanned PDFs may come out empty or without their Arabic text")
+        return DocumentConverter()
+    options = PdfPipelineOptions(ocr_options=TesseractCliOcrOptions(lang=_OCR_LANGUAGES))
+    return DocumentConverter(format_options={
+        InputFormat.PDF: PdfFormatOption(pipeline_options=options),
+        InputFormat.IMAGE: ImageFormatOption(pipeline_options=options),
+    })
+
+
 def _convert(file_path: str):
     global _converter
     with _converter_lock:
         if _converter is None:
-            _converter = DocumentConverter()
+            _converter = _build_converter()
         return _converter.convert(file_path)
 
 

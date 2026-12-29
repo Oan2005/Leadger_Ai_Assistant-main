@@ -62,3 +62,17 @@ explicitly references this exact filename, and renaming it without also
 updating the `Dockerfile` would break the build — and updating the
 `Dockerfile` reference was outside the scope of "reorganize without
 changing functionality" for this pass.
+
+## 8. Scanned PDFs: Arabic is not reliable yet (found 2026-12-29)
+
+Scans are read with Tesseract (`app/RAG/ingestion/extraction_process.py`). Clean English scans work.
+Still open, from test pages run through the app's own reading and chunking code:
+
+- **Arabic numbers can come out wrong.** In a 150 dpi scan "21 days" became "1", with some stray Latin
+  letters in the text. At 300 dpi most numbers were right, but some single-digit percentages were not
+  ("7%" became "907").
+- **Arabic-Indic digits** (U+0660 to U+0669) are often misread or lost.
+- **A page mixing English and Arabic gave no chunks**: Docling classed the page as a picture, and the
+  text under it was not chunked.
+
+Until this is solved, prefer the original Word file or a PDF with selectable text for Arabic policies.

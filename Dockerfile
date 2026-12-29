@@ -37,8 +37,10 @@ RUN TORCH_VERSION=$(grep -E '^torch==' requirements.txt | cut -d= -f3) \
 # ---------- 3. Runtime ----------
 FROM python:3.11-slim
 # libpq: psycopg2. libgl1 + libglib2.0-0: OpenCV, used by Docling for PDFs. curl: health check.
+# tesseract: reads scanned PDFs, in Arabic and English (app/RAG/ingestion/extraction_process.py).
 RUN apt-get update \
  && apt-get install -y --no-install-recommends libpq5 libgl1 libglib2.0-0 curl \
+      tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --create-home --uid 10001 leadger
 

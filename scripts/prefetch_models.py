@@ -1,5 +1,5 @@
 """Downloads the models the app loads at runtime into the Hugging Face cache (HF_HOME), so a fresh
-container starts without fetching ~2.5 GB on its first request. Run at image build time (Dockerfile).
+container starts without fetching about 1 GB on its first request. Run at image build time (Dockerfile).
 
     python scripts/prefetch_models.py
 """
@@ -14,12 +14,14 @@ def main() -> int:
 
     # Embedding model (app/RAG/embedding/embedding_model.py) and its tokenizer, which the chunker
     # also uses (app/RAG/chunking/Parse_Documents.py).
-    from sentence_transformers import SentenceTransformer
     from transformers import AutoTokenizer
 
-    SentenceTransformer(name)
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from app.RAG.embedding.embedding_model import EMBEDDING_MODEL_NAME, encoder_model
+
+    encoder_model.encode("ready?")  # fails the build if the model can't run
     AutoTokenizer.from_pretrained(name)
-    print(f"embedding model {name} ready ({time.time() - started:.0f} s)")
+    print(f"embedding model {EMBEDDING_MODEL_NAME} ready ({time.time() - started:.0f} s)")
 
     # Docling's PDF pipeline (layout, table structure and OCR models). Word, PowerPoint, Excel, HTML
     # and Markdown need no models. If this API changes, uploads still work: Docling then downloads

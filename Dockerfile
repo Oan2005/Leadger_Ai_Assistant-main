@@ -4,6 +4,7 @@
 #   docker run --env-file .env -p 8080:8080 leadger      # then open http://localhost:8080
 #
 # Needs about 4 GB of RAM at runtime (the bge-m3 embedding model and Docling run in-process).
+# To go back to the full-size bge-m3: docker build --build-arg EMBEDDING_PRECISION=full -t leadger .
 # Runs ONE worker on purpose: rate limits and the upload queue live in memory (app/rate_limit.py).
 # See docs/DEPLOYMENT.md.
 
@@ -43,18 +44,23 @@ RUN apt-get update \
 
 COPY --from=deps /install /usr/local
 
-# DISABLE_SAFETENSORS_CONVERSION: bge-m3 publishes pytorch_model.bin only, and transformers otherwise
+# EMBEDDING_PRECISION: int8 = the compressed bge-m3. Only the chosen version is in the image, so change
+# it when building, not in .env.
+ARG EMBEDDING_PRECISION=int8
+# DISABLE_SAFETENSORS_CONVERSION (full precision only): bge-m3 publishes pytorch_model.bin only, and transformers otherwise
 # downloads a converted model.safetensors (a second 2.2 GB copy) from a Hugging Face PR in a background thread.
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     HF_HOME=/opt/models \
     TOKENIZERS_PARALLELISM=false \
     DISABLE_SAFETENSORS_CONVERSION=1 \
+    EMBEDDING_PRECISION=${EMBEDDING_PRECISION} \
     PORT=8080
 
 WORKDIR /app
 COPY scripts/prefetch_models.py scripts/prefetch_models.py
-# Baked into the image so containers start without a ~2.5 GB download.
+COPY app/RAG/embedding app/RAG/embedding
+# Baked into the image so containers start without a ~1 GB download.
 RUN mkdir -p /opt/models && python scripts/prefetch_models.py && chown -R leadger:leadger /opt/models
 # Models are in the image: never contact Hugging Face at runtime (no startup lookups, no surprise
 # downloads such as a second copy of the embedding weights).

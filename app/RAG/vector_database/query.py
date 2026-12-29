@@ -22,8 +22,11 @@ from app.RAG.vector_database.pinecone_client import index
 #     0.50 that one is refused too.
 #   - Per-chunk filtering stays weak: relevant and irrelevant chunks overlap (irrelevant p90 0.612
 #     vs relevant median 0.615), so this mostly acts as a per-question gate.
+# Lowered to 0.45 on 2026-12-29 for the compressed bge-m3 (app/RAG/embedding/onnx_encoder.py), whose
+# scores run about 0.006 lower: at 0.47 it refused 4 of 50 answerable supplycmd questions the full
+# model let through, at 0.45 none. Unanswerable ones reaching the LLM went from 8 to 11 of 28.
 # Previously 0.55 for BAAI/bge-base-en-v1.5 (English only, 2026-12-05).
-_MIN_SCORE = 0.47
+_MIN_SCORE = 0.45
 _NOT_ARCHIVED = {"status": {"$ne": "archived"}}
 
 

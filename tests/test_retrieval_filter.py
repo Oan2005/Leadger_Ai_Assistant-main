@@ -68,7 +68,7 @@ class ArchivedFilterTests(unittest.TestCase):
         t = retrieval._MIN_SCORE
         docs = self.query(FakeIndex([match(1, score=0.9), match(2, score=t), match(3, score=t - 0.001)]))
         self.assertEqual([d["chunk_index"] for d in docs], [1, 2])
-        self.assertEqual(retrieval._MIN_SCORE, 0.47)  # calibrated for BAAI/bge-m3; see query.py
+        self.assertEqual(retrieval._MIN_SCORE, 0.45)  # calibrated for the compressed BAAI/bge-m3; see query.py
 
     def test_a_question_with_only_weak_matches_gets_no_documents(self):
         t = retrieval._MIN_SCORE

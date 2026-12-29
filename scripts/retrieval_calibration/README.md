@@ -27,6 +27,7 @@ The same script also sets `RETRIEVAL_FULL_SUPPORT` in `app/RAG/confidence.py`: t
 
 | Date | Model | Threshold | Full support | Answerable refused | Unanswerable kept from the LLM |
 |---|---|---|---|---|---|
+| 2026-12-29 | `BAAI/bge-m3` compressed to int8 (index `hr-m3`, full-model vectors) | 0.45 | 0.58 | 13 of 50, same as or fewer than the full model at 0.47 (17); labels predate the re-uploaded documents | 17 of 28 |
 | 2026-12-11 | `BAAI/bge-m3` (index `hr-m3`) | 0.47 | 0.58 | 1 of 97 (an Arabic outlier) | 30 of 58 |
 | 2026-12-05 | `BAAI/bge-base-en-v1.5` (index `hr`) | 0.55 | 0.68 | 0 of 53 (English only) | 24 of 38 |
 

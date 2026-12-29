@@ -1,6 +1,7 @@
 docling==2.130.0
 email-validator==2.3.0
 fastapi==0.141.1
+onnxruntime==1.32.0
 openai==3.19.2
 pinecone==10.0.0
 psycopg2==2.9.12

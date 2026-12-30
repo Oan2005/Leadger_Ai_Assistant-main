@@ -2,7 +2,7 @@
 scan_check
 ==========
 
-Counts the pages of a PDF that are pictures of text (scans, photos). Their text comes from OCR, which
+Finds the pages of a PDF that are pictures of text (scans, photos). Their text comes from OCR, which
 can get numbers wrong or miss text (docs/KNOWN_ISSUES.md #8), so the admin who uploads one is warned.
 """
 import logging
@@ -31,22 +31,27 @@ def _is_scanned(page) -> bool:
     return covered >= _MIN_IMAGE_SHARE * width * height
 
 
-def scanned_page_count(file_path: str) -> int:
-    """How many pages of a PDF are scans; 0 for other file types.
+def scanned_pages(file_path: str) -> list[int]:
+    """The page numbers (from 1) of a PDF that are scans; none for other file types.
 
-    Best effort: a PDF that can't be checked counts as 0, and the upload goes on as usual.
+    Best effort: a PDF that can't be checked has none, and the upload goes on as usual.
     Call it from the ingest worker only: PDFium is not safe to use from several threads.
     """
     if not str(file_path).lower().endswith(".pdf"):
-        return 0
+        return []
     try:
         import pypdfium2  # installed with Docling, which reads PDFs with it
 
         pdf = pypdfium2.PdfDocument(file_path)
         try:
-            return sum(_is_scanned(pdf[i]) for i in range(len(pdf)))
+            return [i + 1 for i in range(len(pdf)) if _is_scanned(pdf[i])]
         finally:
             pdf.close()
     except Exception:  # noqa: BLE001 -- the check must never block an upload
         logger.warning("Could not check a PDF for scanned pages", exc_info=True)
-        return 0
+        return []
+
+
+def scanned_page_count(file_path: str) -> int:
+    """How many pages of a PDF are scans (see scanned_pages)."""
+    return len(scanned_pages(file_path))

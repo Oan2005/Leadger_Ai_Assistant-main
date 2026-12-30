@@ -8,7 +8,7 @@ from tests import support  # noqa: F401  (must run before any `app` import)
 import pypdfium2  # noqa: E402
 from PIL import Image  # noqa: E402
 
-from app.RAG.ingestion.scan_check import scanned_page_count  # noqa: E402
+from app.RAG.ingestion.scan_check import scanned_page_count, scanned_pages  # noqa: E402
 
 LONG = "Employees receive 21 days of paid leave per year, on top of public holidays."
 
@@ -57,7 +57,9 @@ class ScanCheckTests(unittest.TestCase):
         self.assertEqual(scanned_page_count(self.text), 0)
 
     def test_only_the_scanned_pages_of_a_mixed_file_count(self):
-        self.assertEqual(scanned_page_count(self.join(self.text, self.scan, self.scan)), 2)
+        joined = self.join(self.text, self.scan, self.scan)
+        self.assertEqual(scanned_pages(joined), [2, 3])
+        self.assertEqual(scanned_page_count(joined), 2)
 
     def test_a_short_page_without_pictures_is_not_a_scan(self):
         text_pdf(self.text, "Page 1")

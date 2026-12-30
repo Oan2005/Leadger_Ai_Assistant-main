@@ -72,11 +72,14 @@ Still open, from test pages run through the app's own reading and chunking code:
   letters in the text. At 300 dpi most numbers were right, but some single-digit percentages were not
   ("7%" became "907").
 - **Arabic-Indic digits** (U+0660 to U+0669) are often misread or lost.
-- **A page mixing English and Arabic gave no chunks**: Docling classed the page as a picture, and the
-  text under it was not chunked.
+- **A word can be misread** as stray Latin letters, for example the Arabic word for "receives" became
+  "Gb gall".
+
+Fixed 2026-12-30: pages mixing English and Arabic lost all their text, and Arabic next to an English
+column came out as scrambled words (`extraction_process.py`, `ocr_lines.py`).
 
 Since 2026-12-30 the Documents page warns the admin when an uploaded PDF has scanned pages, and refuses a
-scan no text could be read from (`app/RAG/ingestion/scan_check.py`). A scanned page that gives no text
-inside a longer document is only covered by the general warning.
+scan no text could be read from (`app/RAG/ingestion/scan_check.py`).
+A scanned page that gives no text inside a longer document is only covered by the general warning.
 
 Until this is solved, prefer the original Word file or a PDF with selectable text for Arabic policies.

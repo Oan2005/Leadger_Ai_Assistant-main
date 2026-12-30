@@ -22,6 +22,9 @@ from docling.datamodel.base_models import InputFormat
 from docling.datamodel.pipeline_options import PdfPipelineOptions, TesseractCliOcrOptions
 from docling.document_converter import DocumentConverter, ImageFormatOption, PdfFormatOption
 
+from app.RAG.ingestion import ocr_lines
+from app.RAG.ingestion.scan_check import scanned_pages
+
 logger = logging.getLogger(__name__)
 
 # One converter for the process: building one loads Docling's pipelines and models, which the
@@ -43,6 +46,7 @@ def _build_converter() -> DocumentConverter:
     if not shutil.which("tesseract"):
         logger.warning("Tesseract is not installed: scanned PDFs may come out empty or without their Arabic text")
         return DocumentConverter()
+    ocr_lines.install()
     options = PdfPipelineOptions(ocr_options=TesseractCliOcrOptions(lang=_OCR_LANGUAGES))
     return DocumentConverter(format_options={
         InputFormat.PDF: PdfFormatOption(pipeline_options=options),
@@ -56,6 +60,29 @@ def _convert(file_path: str):
         if _converter is None:
             _converter = _build_converter()
         return _converter.convert(file_path)
+
+
+def _keep_text_inside_pictures(document, pages: list[int]) -> None:
+    """On these (scanned) pages, moves text out of pictures into the page itself.
+
+    Docling sometimes takes a whole scanned page, or part of it, for one picture (seen with English
+    and Arabic on the same page) and files the text it read under that picture, where the chunker
+    skips it. Other pages are left alone: there, text inside a picture is mostly diagram labels.
+    """
+    for picture in document.pictures:
+        if not picture.prov or picture.prov[0].page_no not in pages:
+            continue
+        # Captions already reach the chunks as part of the picture.
+        captions = {ref.cref for ref in picture.captions}
+        moved = [ref for ref in picture.children if ref.cref not in captions]
+        if not moved:
+            continue
+        parent = picture.parent.resolve(document)
+        position = next(i for i, ref in enumerate(parent.children) if ref.cref == picture.self_ref) + 1
+        parent.children[position:position] = moved
+        picture.children = [ref for ref in picture.children if ref.cref in captions]
+        for ref in moved:
+            ref.resolve(document).parent = picture.parent
 
 
 def extract_to_objects(file_path: str):
@@ -74,8 +101,9 @@ def extract_to_objects(file_path: str):
     """
     try:
         result = _convert(file_path)
-        pages = len(result.document.pages)
-
+        scans = scanned_pages(file_path)
+        if scans:
+            _keep_text_inside_pictures(result.document, scans)
         return result.document
 
     except Exception as e:

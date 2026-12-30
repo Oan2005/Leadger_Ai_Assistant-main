@@ -211,5 +211,40 @@ class DoclingConverterTests(unittest.TestCase):
         self.assertIsNone(converter.format_options)
 
 
+class ScannedPictureTextTests(unittest.TestCase):
+    """Text Docling files under a picture on a scanned page must still reach the chunks."""
+
+    def setUp(self):
+        from docling_core.types.doc import BoundingBox, DoclingDocument, ProvenanceItem
+        from docling_core.types.doc.labels import DocItemLabel
+        self.module = load_extraction_module()
+        self.doc = doc = DoclingDocument(name="scan")
+        prov = lambda page: ProvenanceItem(page_no=page, bbox=BoundingBox(l=0, t=0, r=9, b=9), charspan=(0, 0))
+        text = lambda value, page, parent=None: doc.add_text(DocItemLabel.TEXT, value, prov=prov(page), parent=parent)
+        text("before", 1)
+        caption = text("caption", 1)
+        scan = doc.add_picture(prov=prov(1), caption=caption)
+        text("Leave Policy", 1, scan)
+        text("21 \u064a\u0648\u0645", 1, scan)
+        text("after", 1)
+        diagram = doc.add_picture(prov=prov(2))
+        text("diagram label", 2, diagram)
+
+    def texts(self):
+        return [item.text for item, _ in self.doc.iterate_items() if getattr(item, "text", None)]
+
+    def test_text_on_a_scanned_page_is_kept_in_reading_order(self):
+        self.assertNotIn("Leave Policy", self.texts())  # what the chunker would have missed
+        self.module._keep_text_inside_pictures(self.doc, [1])
+        texts = [t for t in self.texts() if t != "caption"]
+        self.assertEqual(texts, ["before", "Leave Policy", "21 \u064a\u0648\u0645", "after"])
+        self.doc.validate_tree(self.doc.body, self.doc)
+
+    def test_pictures_on_other_pages_are_left_alone(self):
+        self.module._keep_text_inside_pictures(self.doc, [1])
+        self.assertNotIn("diagram label", self.texts())
+        self.assertEqual(len(self.doc.pictures[1].children), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

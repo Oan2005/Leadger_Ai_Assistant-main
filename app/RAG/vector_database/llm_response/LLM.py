@@ -22,6 +22,7 @@ import json
 import math
 import re
 from app.RAG.language import NAMES as _LANGUAGE_NAMES, reply_language
+from app.llm_provider import provider
 from app.RAG.vector_database.llm_response.LLM_client import client
 
 System_prompt = """
@@ -394,24 +395,9 @@ def parse_llm_answer(raw, doc_count: int | None = None) -> dict:
     return {"answer": answer, "sources": sources, "confidence": _confidence(confidence)}
 
 
-_MODEL = "inclusionai/ling-3.0-flash"
-# OpenRouter tries these in order when the one before fails. google/gemini-2.5-flash was retired
-# from OpenRouter (it silently dropped out of the chain); flash-lite replaced it after the O7
-# benchmark: valid JSON on 40/40 questions, ~0.9 s per answer, and it refuses rather than guesses.
-#
-# Reasoning stays on. With it off (O7, 20 real questions x 2), the first answer text arrived
-# ~0.7 s sooner (1.0 s vs 1.7 s p50), but answers dropped listed conditions, ignored requests for
-# structured output and blurred which document a statement came from. effort="low" was no faster.
-_EXTRA_BODY = {
-    "models": [
-        "inclusionai/ling-3.0-flash",
-        "google/gemini-2.5-flash-lite",
-        "openai/gpt-5-mini"
-    ],
-    "reasoning": {
-        "enabled": True
-    }
-}
+# Model, fallbacks and reasoning: app/llm_provider.py.
+_MODEL = provider.chat.model
+_EXTRA_BODY = provider.chat.extra_body
 _RESPONSE_FORMAT = {"type": "json_object"}
 _TEMPERATURE = 0.2
 _MAX_TOKENS = 1000

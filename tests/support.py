@@ -22,6 +22,9 @@ os.environ.update({
     "PINECONE_API_KEY": "test-pinecone-key",
     "OPENAI_API_KEY": "test-openai-key",
     "OPENROUTER_API_KEY": "test-openai-key",
+    # The default provider, whatever the real .env chooses; tests/test_llm_provider.py covers both.
+    "LLM_PROVIDER": "openrouter",
+    "GROQ_API_KEY": "test-groq-key",
     "SMTP_USER": "",
     "SMTP_PASSWORD": "",
     # Every test signs in as the same few users; app/rate_limit.py is tested on its own.

@@ -1,4 +1,4 @@
-"""OpenRouter client and settings for conversation analysis (app/analysis/conversation_analysis.py).
+"""LLM client and settings for conversation analysis (app/analysis/conversation_analysis.py).
 
 Analysis runs in the background after each answer, on the same pool that stores conversations, so
 it must be quick and bounded.
@@ -10,22 +10,14 @@ on re-run 36/38 and same flags 38/38. openai/gpt-oss-20b (used before): valid 76
 """
 import os
 
-from dotenv import load_dotenv
-from openai import OpenAI
+from app.llm_provider import make_client, provider
 
-load_dotenv()
+client = make_client(timeout=30.0, max_retries=1)
 
-# The same key as chat answers. This used to read OPENROUTE_API_KEY, which no environment sets: it
-# only worked because the SDK falls back to OPENAI_API_KEY when api_key is None.
-client = OpenAI(
-    base_url="https://openrouter.ai/api/v1",
-    api_key=os.getenv("OPENAI_API_KEY"),
-    timeout=30.0,
-    max_retries=1,
-)
-
-MODEL = os.getenv("ANALYSIS_MODEL", "google/gemini-2.5-flash-lite")
-EXTRA_BODY = {"models": [MODEL, "openai/gpt-oss-20b"]}
+MODEL = os.getenv("ANALYSIS_MODEL") or provider.analysis.model
+EXTRA_BODY = dict(provider.analysis.extra_body)
+if "models" in EXTRA_BODY:  # OpenRouter's fallback list starts with the model itself
+    EXTRA_BODY["models"] = [MODEL, *EXTRA_BODY["models"][1:]]
 # Without a cap OpenRouter reserves the model's full output limit (65,535 tokens) per request and
 # rejects it with 402 once the account balance can't cover that, which silently stopped analysis.
 # The JSON is ~60 tokens; the headroom is for the reasoning fallback.

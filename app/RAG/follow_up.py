@@ -15,6 +15,7 @@ would, and cached answers stay valid for everyone.
 import logging
 import time
 
+from app.llm_provider import provider
 from app.RAG.vector_database.llm_response.LLM_client import client
 
 logger = logging.getLogger(__name__)
@@ -24,10 +25,8 @@ MAX_QUESTION_CHARS = 500
 MAX_ANSWER_CHARS = 600   # older answers matter for their topic, not their detail
 _MAX_REWRITE_CHARS = 400
 
-_MODEL = "google/gemini-2.5-flash-lite"
-# No "reasoning" setting: flash-lite doesn't reason by default, and {"enabled": false} made
-# OpenRouter reject some requests outright ("Reasoning is mandatory for this endpoint", 5 of 36).
-_EXTRA_BODY = {"models": [_MODEL, "openai/gpt-5-mini"]}
+_MODEL = provider.helper.model
+_EXTRA_BODY = provider.helper.extra_body
 # A rewrite must be quick: past this, answering the question as asked beats waiting.
 _client = client.with_options(timeout=8.0, max_retries=1)
 

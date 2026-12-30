@@ -17,6 +17,8 @@ variables in your shell/deployment environment before running the app.
 | `SUPPORT_EMAIL` | No | Where replies to invitation and password-reset emails go, e.g. `support@yourdomain.com`. Defaults to the sender. |
 | `APP_BASE_URL` | No | Public URL of the frontend, used to build invite links, the links in the weekly report and reminder emails, and the address Google and Microsoft send people back to (`APP_BASE_URL/auth/callback`). Default `https://numeric-oven-suitcase.ngrok-free.dev`. |
 | `LLM_CACHE_ENABLED` | No | `false` turns the chat answer cache off. Default on. Needs the table from `app/database/migrations/001_llm_response_cache.sql` and the `sources` column from `005_llm_response_cache_sources.sql`; without them chat still works and the cache just misses. |
+| `LLM_PROVIDER` | No | Which service runs the LLM calls: `openrouter` (default, uses `OPENAI_API_KEY`) or `groq` (uses `GROQ_API_KEY`). Groq's free plan is for testing only: about 100 requests a day and 8,000 tokens a minute per model. The models of each are in `app/llm_provider.py`. |
+| `GROQ_API_KEY` | With `groq` | API key from https://console.groq.com. |
 | `ANALYSIS_MODEL` | No | OpenRouter model for the background conversation analysis. Default `google/gemini-2.5-flash-lite`, with `openai/gpt-oss-20b` as fallback. Uses `OPENAI_API_KEY`, like chat. Conversations whose analysis failed can be analysed later with `python scripts/backfill_analysis.py`. |
 | `LLM_CACHE_SEMANTIC` | No | `false` keeps only exact-question hits. Default on. |
 | `LLM_CACHE_TTL_HOURS` | No | How long a cached answer may be reused. Default `168` (7 days). |

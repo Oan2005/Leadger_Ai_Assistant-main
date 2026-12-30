@@ -34,6 +34,7 @@ from datetime import datetime
 
 import numpy as np
 
+from app.llm_provider import provider
 from app.RAG import response_cache
 from app.RAG.vector_database.llm_response.LLM_client import client
 
@@ -54,9 +55,8 @@ MAX_QUESTIONS = 10       # phrasings per approved answer
 MAX_QUESTION_CHARS = 500
 MAX_ANSWER_CHARS = 8000
 
-_MODEL = "google/gemini-2.5-flash-lite"
-# Same models and no "reasoning" setting, as in app/RAG/follow_up.py.
-_EXTRA_BODY = {"models": [_MODEL, "openai/gpt-5-mini"]}
+_MODEL = provider.helper.model
+_EXTRA_BODY = provider.helper.extra_body
 # A check must be quick: past this, the employee gets the normal assistant instead.
 _client = client.with_options(timeout=6.0, max_retries=0)
 

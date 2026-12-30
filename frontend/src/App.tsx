@@ -23,6 +23,7 @@ const Invitations = lazy(() => import('@/pages/admin/Invitations'));
 const CompanySettings = lazy(() => import('@/pages/admin/CompanySettings'));
 const Flagged = lazy(() => import('@/pages/admin/Flagged'));
 const HrInbox = lazy(() => import('@/pages/admin/HrInbox'));
+const SlackCallback = lazy(() => import('@/pages/admin/SlackCallback'));
 const PlanUsage = lazy(() => import('@/pages/admin/PlanUsage'));
 const PolicyGaps = lazy(() => import('@/pages/admin/PolicyGaps'));
 const ApprovedAnswers = lazy(() => import('@/pages/admin/ApprovedAnswers'));
@@ -102,6 +103,8 @@ const router = createBrowserRouter([
                   { path: '/people', element: <People /> },
                   { path: '/invitations', element: <Invitations /> },
                   { path: '/settings/company', element: <CompanySettings /> },
+                  // Where Slack sends an admin back to after they approve the app.
+                  { path: '/settings/slack', element: <SlackCallback /> },
                   { path: '/settings/plan', element: <PlanUsage /> },
                   { path: '/audit-log', element: <AuditLog /> },
                 ],

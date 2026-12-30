@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { analyticsApi, approvedAnswersApi, companyApi, departmentsApi, documentsApi, hrRequestsApi, invitationsApi, notificationsApi, peopleApi, planApi, policyGapsApi, ssoApi } from './api/services';
+import { analyticsApi, approvedAnswersApi, companyApi, departmentsApi, documentsApi, hrRequestsApi, invitationsApi, notificationsApi, peopleApi, planApi, policyGapsApi, slackApi, ssoApi } from './api/services';
 import type { PlanFeature } from './api/types';
 
 export const qk = {
@@ -22,6 +22,7 @@ export const qk = {
   departments: ['departments'] as const,
   ssoProviders: ['sso-providers'] as const,
   ssoSettings: ['sso-settings'] as const,
+  slack: ['slack'] as const,
   auditLog: ['audit-log'] as const,
   auditActors: ['audit-log', 'actors'] as const,
 };
@@ -100,5 +101,7 @@ export const useSsoProviders = () =>
   useQuery({ queryKey: qk.ssoProviders, queryFn: ssoApi.providers, staleTime: 10 * 60_000, retry: 1 });
 
 /** The company's Google and Microsoft sign-in settings (admins). */
+export const useSlack = () => useQuery({ queryKey: qk.slack, queryFn: slackApi.status, staleTime: 60_000, retry: 1 });
+
 export const useSsoSettings = (enabled = true) =>
   useQuery({ queryKey: qk.ssoSettings, queryFn: ssoApi.settings, enabled, staleTime: 60_000, retry: 1 });

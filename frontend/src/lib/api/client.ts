@@ -71,7 +71,7 @@ function planLimitMessage(body: unknown): string | null {
     case 'storage_limit':
       return t('This upload would go over your plan’s storage limit. Delete documents you no longer need to make room.');
     case 'plan_feature':
-      return feature === 'department_documents' || feature === 'audit_log' || feature === 'sso'
+      return feature === 'department_documents' || feature === 'audit_log' || feature === 'sso' || feature === 'slack'
         ? t('This is part of the Max plan. Ask your administrator about upgrading.')
         : t('This is part of the Pro and Max plans. Ask your administrator about upgrading.');
     // Google and Microsoft sign-in (app/auth/sso.py).

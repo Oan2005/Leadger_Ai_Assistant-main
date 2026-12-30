@@ -26,6 +26,8 @@ from app.routes.approved_answers_route import approved_answers_route
 from app.routes.departments_route import departments_route
 from app.routes.audit_route import audit_route
 from app.auth.sso import sso_router
+from app.chat_apps import slack
+from app.routes.slack_route import slack_route
 from app.audit import RequestContextMiddleware
 from app.notifications import runner as scheduled_emails
 from app.auth.password_reset import password_router
@@ -57,6 +59,8 @@ async def lifespan(app: FastAPI):
     scheduled_emails.start()
     yield
     scheduled_emails.stop()
+    # Before the analysis pool: an answer being prepared for Slack still saves its question there.
+    slack.stop()
     # Gracefully drain the background analysis thread pool on shutdown
     _analysis_pool.shutdown(wait=True, cancel_futures=False)
     close_pool()
@@ -124,6 +128,8 @@ app.include_router(departments_route)
 app.include_router(sso_router)
 # Who did what in the workspace (Max plan)
 app.include_router(audit_route)
+# Asking from Slack: connecting a workspace (Max plan) and the messages Slack sends
+app.include_router(slack_route)
 
 
 

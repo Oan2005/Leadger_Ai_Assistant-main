@@ -62,6 +62,9 @@ ACTIONS = {
     "company.renamed": "Renamed the workspace",
     "company.report_schedule_changed": "Changed the weekly report schedule",
     "company.sso_changed": "Changed the sign-in settings",
+    "company.slack_connected": "Connected Slack",
+    # details.by is "slack" when it was removed in Slack itself; then there is no actor.
+    "company.slack_disconnected": "Disconnected Slack",
     # Downloads. details.export names which one.
     "export.downloaded": "Downloaded a CSV file",
 }

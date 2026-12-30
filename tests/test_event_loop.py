@@ -143,7 +143,8 @@ class EventLoopTests(unittest.IsolatedAsyncioTestCase):
         coroutines = {route.endpoint.__name__ for route in api_routes(main.app.routes)
                       if inspect.iscoroutinefunction(route.endpoint)}
         self.assertGreater(len(list(api_routes(main.app.routes))), 25)  # really walked every router
-        self.assertEqual(coroutines, {"upload_documents", "health"})
+        # slack_events only checks a signature and hands the message to a worker thread.
+        self.assertEqual(coroutines, {"upload_documents", "health", "slack_events"})
 
 
 class FakeConverter:

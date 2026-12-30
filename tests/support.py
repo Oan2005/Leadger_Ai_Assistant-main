@@ -39,6 +39,11 @@ os.environ.update({
     "AUDIT_LOG_ENABLED": "false",
     # No Google/Microsoft sign-in buttons unless a test turns them on.
     "SSO_PROVIDERS": "",
+    # Slack is off unless a test turns it on.
+    "SLACK_CLIENT_ID": "",
+    "SLACK_CLIENT_SECRET": "",
+    "SLACK_SIGNING_SECRET": "",
+    "SLACK_TOKEN_KEY": "",
 })
 
 

@@ -162,9 +162,10 @@ _FEATURE_NAMES = {
     "department_documents": "Department documents",
     "audit_log": "The audit log",
     "sso": "Google and Microsoft sign-in",
+    "slack": "Asking from Slack",
 }
 # Named in the singular: "... is part of".
-_SINGULAR_FEATURES = {"audit_log", "sso"}
+_SINGULAR_FEATURES = {"audit_log", "sso", "slack"}
 
 
 def _plans_with(feature: str) -> str:

@@ -106,6 +106,8 @@ Open `https://example.com` to check.
 - **Google and Microsoft sign-in (optional, Max plan):** also add `https://example.com/auth/callback`
   to **Redirect URLs**, set up the providers and set `SSO_PROVIDERS`. Step by step in
   `docs/SSO_SETUP.md`.
+- **Slack (optional, Max plan):** run `app/database/migrations/014_slack.sql`, make the Slack app and
+  set the `SLACK_*` settings. Step by step in `docs/SLACK_SETUP.md`.
 - **Email:** with Resend (or another provider), verify the domain by adding the DNS records it gives
   you in Cloudflare, then set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM`
   in `.env` and restart the container.

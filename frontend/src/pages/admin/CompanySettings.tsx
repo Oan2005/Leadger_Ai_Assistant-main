@@ -10,6 +10,7 @@ import { companyName } from '@/lib/storage';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { StorageCard } from '@/components/StorageCard';
 import { ReportScheduleCard } from '@/components/ReportScheduleCard';
+import { SlackCard } from '@/components/SlackCard';
 import { SsoSettingsCard } from '@/components/SsoSettingsCard';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -111,6 +112,8 @@ export default function CompanySettings() {
           <ReportScheduleCard />
 
           <SsoSettingsCard />
+
+          <SlackCard />
 
           <Card>
             <CardHeader title={t('Workspace details')} description={t('Identifiers support may ask for.')} />

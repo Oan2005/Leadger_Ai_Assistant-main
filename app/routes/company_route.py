@@ -11,6 +11,8 @@ from ..database.crud import departments_crud
 from ..database.crud.users_crud import get_user_by_id
 from ..supabase_client_package.supabase_connection import Supabase_admin
 from .. import audit
+from ..chat_apps import slack
+from ..database.crud import slack_crud
 from ..database.crud.company_crud import get_company_by_id
 
 logger = logging.getLogger(__name__)
@@ -27,10 +29,15 @@ def delete_all_company(current_user = Depends(require_admin)):
         raise HTTPException(status_code=403, detail="Only the person who registered this company can delete the workspace.")
     user_name = user_information["full_name"]
 
+    # Read first: deleting the company deletes it.
+    slack_connection = audit.lookup(slack_crud.for_company, user_information["company_id"])
     result = delete_company(user_information["company_id"])
     if not result.get("success"):
         status = 404 if result.get("message") == "Company not found." else 500
         raise HTTPException(status_code=status, detail=result.get("message") or "The workspace could not be deleted.")
+
+    if slack_connection and slack.configured():
+        slack.uninstall(slack_connection)
 
     # Sign-ins last, once their `users` rows are gone (see delete_company). The workspace is already
     # deleted, so a failure here is logged, not reported: a leftover sign-in belongs to no workspace

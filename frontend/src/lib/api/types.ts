@@ -177,7 +177,8 @@ export type PlanFeature =
   | 'approved_answers'
   | 'department_documents'
   | 'audit_log'
-  | 'sso';
+  | 'sso'
+  | 'slack';
 
 /** A plan's limits (app/plans.py). `members: null` is unlimited. */
 export interface PlanLimits {
@@ -416,6 +417,14 @@ export interface SsoSettings {
   /** Work domains the admin has signed in with Google or Microsoft at (proof it's theirs). */
   verified_domains: string[];
   plan_allows: boolean;
+}
+
+/** GET /company/slack: the Slack workspace the company connected (admins, Max plan). */
+export interface SlackStatus {
+  /** Whether this server is set up for Slack. */
+  available: boolean;
+  plan_allows: boolean;
+  connection: { team_name: string; connected_at: string } | null;
 }
 
 export type AuditArea = 'auth' | 'member' | 'document' | 'department' | 'approved_answer' | 'company' | 'export';

@@ -108,6 +108,7 @@ function PlanTable({ plans, current }: { plans: PlanLimits[]; current: PlanKey }
     feature(t('Department documents'), 'department_documents'),
     feature(t('Audit log'), 'audit_log'),
     feature(t('Google and Microsoft sign-in'), 'sso'),
+    feature(t('Asking from Slack'), 'slack'),
   ];
   return (
     <Table>

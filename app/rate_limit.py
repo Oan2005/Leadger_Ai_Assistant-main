@@ -132,8 +132,13 @@ def reset_all() -> None:
         window.reset()
 
 
+def check_chat(user_id: str) -> None:
+    """A person's chat limits, shared by the website and the chat apps (app/chat_apps/asking.py)."""
+    _check(CHAT, str(user_id), "You've asked a lot of questions in a short time.")
+
+
 def limit_chat(current_user=Depends(get_current_user)):
-    _check(CHAT, _user_key(current_user), "You've asked a lot of questions in a short time.")
+    check_chat(_user_key(current_user))
 
 
 def limit_auth(request: Request):

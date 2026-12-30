@@ -57,6 +57,8 @@ const ACTIONS: Record<string, string> = {
   'company.renamed': /* i18n */ 'Renamed the workspace',
   'company.report_schedule_changed': /* i18n */ 'Changed the weekly report schedule',
   'company.sso_changed': /* i18n */ 'Changed the sign-in settings',
+  'company.slack_connected': /* i18n */ 'Connected Slack',
+  'company.slack_disconnected': /* i18n */ 'Disconnected Slack',
   'export.downloaded': /* i18n */ 'Downloaded a CSV file',
 };
 
@@ -159,6 +161,9 @@ function describe(e: AuditEntry): string[] {
     case 'company.sso_changed':
       out.push(d.sso_required ? t('Google or Microsoft sign-in required') : t('Passwords allowed'));
       out.push(d.sso_domain ? t('Joining from {domain}', { domain: str(d.sso_domain) }) : t('No joining by domain'));
+      break;
+    case 'company.slack_disconnected':
+      if (d.by === 'slack') out.push(t('The app was removed in Slack'));
       break;
     case 'export.downloaded':
       if (EXPORTS[str(d.export)]) out.push(t(EXPORTS[str(d.export)]));

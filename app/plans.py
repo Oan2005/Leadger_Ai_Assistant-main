@@ -32,11 +32,13 @@ AUDIT_LOG = "audit_log"
 # Signing in with Google or Microsoft, joining by email domain, and requiring it (app/auth/sso.py).
 # On a plan without it, "require" stops applying, so a downgrade never locks anyone out.
 SSO = "sso"
+# Asking the assistant from Slack (app/chat_apps/slack.py).
+SLACK = "slack"
 FEATURES = (POLICY_GAPS, EXPORTS, WEEKLY_REPORT, REVIEW_REMINDERS, APPROVED_ANSWERS, DEPARTMENT_DOCUMENTS,
-            AUDIT_LOG, SSO)
+            AUDIT_LOG, SSO, SLACK)
 
 _PRO_FEATURES = frozenset({POLICY_GAPS, EXPORTS, WEEKLY_REPORT, REVIEW_REMINDERS, APPROVED_ANSWERS})
-_MAX_FEATURES = _PRO_FEATURES | {DEPARTMENT_DOCUMENTS, AUDIT_LOG, SSO}
+_MAX_FEATURES = _PRO_FEATURES | {DEPARTMENT_DOCUMENTS, AUDIT_LOG, SSO, SLACK}
 
 
 @dataclass(frozen=True)

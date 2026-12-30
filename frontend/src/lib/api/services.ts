@@ -7,6 +7,7 @@ import type {
   SsoProvider,
   SsoSettings,
   SsoSignInResponse,
+  SlackStatus,
   ApprovedAnswer,
   ApprovedAnswerChanges,
   ApprovedAnswerMatch,
@@ -286,6 +287,15 @@ export const ssoApi = {
     api<SsoSignInResponse>('/auth/sso/complete', { method: 'POST', json: { code, code_verifier: codeVerifier }, auth: false }),
   settings: () => api<SsoSettings>('/company/sso'),
   save: (body: { sso_required: boolean; sso_domain: string | null }) => api<SsoSettings>('/company/sso', { method: 'PUT', json: body }),
+};
+
+/** Asking from Slack (app/routes/slack_route.py). */
+export const slackApi = {
+  status: () => api<SlackStatus>('/company/slack'),
+  /** Slack's approval page; the browser goes there next. */
+  connect: () => api<{ url: string }>('/company/slack/connect', { method: 'POST' }),
+  complete: (code: string, state: string) => api<SlackStatus>('/company/slack/complete', { method: 'POST', json: { code, state } }),
+  disconnect: () => api<SlackStatus>('/company/slack', { method: 'DELETE' }),
 };
 
 const auditQuery = (f: AuditFilters) => ({ area: f.area ?? undefined, actor: f.actor ?? undefined, days: f.days ?? undefined });

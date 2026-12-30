@@ -31,6 +31,10 @@ export const useStorage = (enabled = true) =>
 
 export const useDocuments = () => useQuery({ queryKey: qk.documents, queryFn: documentsApi.list, staleTime: 30_000 });
 
+/** A document's text, once `id` is set. A document's text never changes: a new version is a new document. */
+export const useDocumentContent = (id: string | undefined) =>
+  useQuery({ queryKey: ['document-content', id], queryFn: () => documentsApi.content(id!), enabled: !!id, staleTime: 10 * 60_000, retry: 1 });
+
 export const useUsage = () => useQuery({ queryKey: qk.usage, queryFn: planApi.usage, staleTime: 30_000, retry: 1 });
 
 export const usePlan = () => useQuery({ queryKey: qk.plan, queryFn: planApi.current, staleTime: 5 * 60_000, retry: 1 });

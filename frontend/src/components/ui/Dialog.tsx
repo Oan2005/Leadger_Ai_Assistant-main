@@ -32,8 +32,8 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
           onPointerDownOutside={(e) => busy && e.preventDefault()}
         >
           <div className="flex items-start justify-between gap-4 px-6 pt-5">
-            <div>
-              <D.Title className="font-serif text-[19px] font-medium text-ink">{title}</D.Title>
+            <div className="min-w-0">
+              <D.Title className="font-serif text-[19px] break-words font-medium text-ink">{title}</D.Title>
               {description ? (
                 <D.Description className="mt-1 text-[13.5px] text-ink-3">{description}</D.Description>
               ) : (

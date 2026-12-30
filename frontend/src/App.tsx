@@ -93,12 +93,12 @@ const router = createBrowserRouter([
                   { path: '/hr-inbox', element: <HrInbox /> },
                   { path: '/policy-gaps', element: <PolicyGaps /> },
                   { path: '/approved-answers', element: <ApprovedAnswers /> },
+                  { path: '/documents', element: <Documents /> },
                 ],
               },
               {
                 element: <RequireRole roles={['admin']} />,
                 children: [
-                  { path: '/documents', element: <Documents /> },
                   { path: '/people', element: <People /> },
                   { path: '/invitations', element: <Invitations /> },
                   { path: '/settings/company', element: <CompanySettings /> },

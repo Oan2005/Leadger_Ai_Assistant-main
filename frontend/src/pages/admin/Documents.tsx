@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Archive, ArchiveRestore, CheckCircle2, FileText, FileUp, Globe, Loader2, Lock, RefreshCw, Search, Trash2, UploadCloud, XCircle } from 'lucide-react';
 import { cn } from '@/lib/cn';
+import { useCurrentUser } from '@/lib/auth/AuthProvider';
 import { documentsApi } from '@/lib/api/services';
 import { ApiError, errorMessage } from '@/lib/api/client';
 import type { CompanyDocument, Department, DocumentAccess, DuplicateUploadDetail } from '@/lib/api/types';
@@ -10,6 +11,7 @@ import { qk, useDepartments, useDocuments, useHasFeature } from '@/lib/queries';
 import { fileExtension, formatBytes, formatDate, formatNumber, humanize } from '@/lib/format';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { StorageCard } from '@/components/StorageCard';
+import { DocumentTextDialog } from '@/components/DocumentTextDialog';
 import { DocumentReviewDialog, ReviewDateCell, reviewStage } from '@/components/DocumentReview';
 import { AccessChoice, DocumentAccessDialog, accessSummary } from '@/components/departments/DocumentAccessDialog';
 import { DepartmentPicker } from '@/components/departments/DepartmentPicker';
@@ -173,7 +175,9 @@ function AccessCell({ doc, departments, onEdit }: { doc: CompanyDocument; depart
 
 type Action = { kind: 'archive' | 'unarchive' | 'delete'; doc: Pick<CompanyDocument, 'document_id' | 'filename'> };
 
+/** Admins manage the documents here. HR sees the same list and can read any document, nothing more. */
 export default function Documents() {
+  const canManage = useCurrentUser().role === 'admin';
   const toast = useToast();
   const qc = useQueryClient();
   const documents = useDocuments();
@@ -186,16 +190,17 @@ export default function Documents() {
   const [busyAction, setBusyAction] = useState(false);
   const [reviewing, setReviewing] = useState<CompanyDocument | null>(null);
   // Review dates and their reminders come with the Pro and Max plans.
-  const reviews = useHasFeature('review_reminders') === true;
+  const reviews = useHasFeature('review_reminders') === true && canManage;
   // Department documents (Max). Restrictions made before a downgrade still show, and can be lifted.
   const departmentsFeature = useHasFeature('department_documents');
   const anyRestricted = docs.some((d) => d.restricted);
   const showAccess = departmentsFeature === true || anyRestricted;
-  const departments = useDepartments(showAccess);
+  const departments = useDepartments(showAccess && canManage);
   const departmentList = departments.data ?? [];
   // The access column makes the table wider: the action buttons keep their labels on wide screens only.
   const actionLabel = showAccess ? 'hidden 2xl:inline' : 'hidden lg:inline';
   const [uploadAccess, setUploadAccess] = useState<DocumentAccess>({ restricted: false, department_ids: [] });
+  const [reading, setReading] = useState<CompanyDocument | null>(null);
   const [accessDoc, setAccessDoc] = useState<CompanyDocument | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const working = useRef(false);
@@ -289,101 +294,113 @@ export default function Documents() {
       <PageHeader
         eyebrow={t('Manage')}
         title={t('Documents')}
-        description={t('Upload the handbooks, policies and guides your assistant answers from. Each file is read, split into passages and indexed for your company only.')}
+        description={
+          canManage
+            ? t('Upload the handbooks, policies and guides your assistant answers from. Each file is read, split into passages and indexed for your company only.')
+            : t('The handbooks, policies and guides your assistant answers from. Open one to read its text. Administrators add and remove documents.')
+        }
         actions={
-          <Button icon={<FileUp className="h-4 w-4" />} onClick={() => fileInput.current?.click()}>
-            {t('Upload documents')}
-          </Button>
+          canManage && (
+            <Button icon={<FileUp className="h-4 w-4" />} onClick={() => fileInput.current?.click()}>
+              {t('Upload documents')}
+            </Button>
+          )
         }
       />
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <Card>
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragging(true);
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={onDrop}
-            className={cn(
-              'm-2 flex flex-col items-center rounded-lg border-2 border-dashed px-6 py-10 text-center transition-colors',
-              dragging ? 'border-primary bg-primary-soft/50' : 'border-line-strong bg-sunken/50',
-            )}
-          >
-            <span className="flex h-11 w-11 items-center justify-center rounded-full bg-surface text-primary shadow-card">
-              <UploadCloud className="h-5 w-5" aria-hidden />
-            </span>
-            <p className="mt-4 font-medium text-ink">{t('Drag files here, or browse')}</p>
-            <p className="mt-1 text-[13px] text-ink-3">{t('PDF, DOCX, PPTX, XLSX, HTML or Markdown · up to 50 MB each')}</p>
-            <Button variant="secondary" size="sm" className="mt-4" onClick={() => fileInput.current?.click()}>
-              {t('Choose files')}
-            </Button>
-            <input
-              ref={fileInput}
-              type="file"
-              multiple
-              accept={ACCEPTED.map((e) => `.${e}`).join(',')}
-              className="sr-only"
-              tabIndex={-1}
-              onChange={(e) => {
-                addFiles(e.target.files);
-                e.target.value = '';
+      {canManage && (
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <Card>
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragging(true);
               }}
-            />
-          </div>
-          {departmentsFeature === true && (
-            <div className="space-y-3 border-t border-line px-5 py-4">
-              <p className="eyebrow">{t('Who gets answers from new uploads')}</p>
-              <AccessChoice compact restricted={uploadAccess.restricted} onChange={(restricted) => setUploadAccess((a) => ({ ...a, restricted }))} />
-              {uploadAccess.restricted && (
-                <DepartmentPicker
-                  label={t('Departments')}
-                  departments={departmentList}
-                  value={uploadAccess.department_ids}
-                  onChange={(department_ids) => setUploadAccess((a) => ({ ...a, department_ids }))}
-                  empty={t('No departments yet. Add them from the People page.')}
-                  hint={uploadAccess.department_ids.length ? undefined : t('With no department chosen, only admins and HR get answers from it.')}
-                />
+              onDragLeave={() => setDragging(false)}
+              onDrop={onDrop}
+              className={cn(
+                'm-2 flex flex-col items-center rounded-lg border-2 border-dashed px-6 py-10 text-center transition-colors',
+                dragging ? 'border-primary bg-primary-soft/50' : 'border-line-strong bg-sunken/50',
               )}
-              <p className="text-[12.5px] text-ink-3">
-                {t('A new version of a document keeps the access of the one it replaces, unless you limit it to departments here.')}
-              </p>
+            >
+              <span className="flex h-11 w-11 items-center justify-center rounded-full bg-surface text-primary shadow-card">
+                <UploadCloud className="h-5 w-5" aria-hidden />
+              </span>
+              <p className="mt-4 font-medium text-ink">{t('Drag files here, or browse')}</p>
+              <p className="mt-1 text-[13px] text-ink-3">{t('PDF, DOCX, PPTX, XLSX, HTML or Markdown · up to 50 MB each')}</p>
+              <Button variant="secondary" size="sm" className="mt-4" onClick={() => fileInput.current?.click()}>
+                {t('Choose files')}
+              </Button>
+              <input
+                ref={fileInput}
+                type="file"
+                multiple
+                accept={ACCEPTED.map((e) => `.${e}`).join(',')}
+                className="sr-only"
+                tabIndex={-1}
+                onChange={(e) => {
+                  addFiles(e.target.files);
+                  e.target.value = '';
+                }}
+              />
             </div>
-          )}
-          {queue.length > 0 && (
-            <div className="border-t border-line px-5">
-              <div className="flex items-center justify-between pt-3">
-                <p className="eyebrow">{t('Upload queue')}</p>
-                {!activeUploads && (
-                  <button className="text-[12.5px] text-ink-3 hover:text-ink" onClick={() => setQueue([])}>
-                    {t('Clear')}
-                  </button>
-                )}
-              </div>
-              <ul className="divide-y divide-line">
-                {queue.map((i) => (
-                  <UploadRow
-                    key={i.key}
-                    item={i}
-                    onDismiss={() => setQueue((q) => q.filter((x) => x.key !== i.key))}
-                    onReplace={() => patch(i.key, { phase: 'queued', progress: 0, error: undefined, replace: true })}
+            {departmentsFeature === true && (
+              <div className="space-y-3 border-t border-line px-5 py-4">
+                <p className="eyebrow">{t('Who gets answers from new uploads')}</p>
+                <AccessChoice compact restricted={uploadAccess.restricted} onChange={(restricted) => setUploadAccess((a) => ({ ...a, restricted }))} />
+                {uploadAccess.restricted && (
+                  <DepartmentPicker
+                    label={t('Departments')}
+                    departments={departmentList}
+                    value={uploadAccess.department_ids}
+                    onChange={(department_ids) => setUploadAccess((a) => ({ ...a, department_ids }))}
+                    empty={t('No departments yet. Add them from the People page.')}
+                    hint={uploadAccess.department_ids.length ? undefined : t('With no department chosen, only admins and HR get answers from it.')}
                   />
-                ))}
-              </ul>
-              {activeUploads && <p className="pb-3 text-[12.5px] text-ink-3">{t('Indexing can take a minute for long documents. Keep this tab open until it finishes.')}</p>}
-            </div>
-          )}
-        </Card>
+                )}
+                <p className="text-[12.5px] text-ink-3">
+                  {t('A new version of a document keeps the access of the one it replaces, unless you limit it to departments here.')}
+                </p>
+              </div>
+            )}
+            {queue.length > 0 && (
+              <div className="border-t border-line px-5">
+                <div className="flex items-center justify-between pt-3">
+                  <p className="eyebrow">{t('Upload queue')}</p>
+                  {!activeUploads && (
+                    <button className="text-[12.5px] text-ink-3 hover:text-ink" onClick={() => setQueue([])}>
+                      {t('Clear')}
+                    </button>
+                  )}
+                </div>
+                <ul className="divide-y divide-line">
+                  {queue.map((i) => (
+                    <UploadRow
+                      key={i.key}
+                      item={i}
+                      onDismiss={() => setQueue((q) => q.filter((x) => x.key !== i.key))}
+                      onReplace={() => patch(i.key, { phase: 'queued', progress: 0, error: undefined, replace: true })}
+                    />
+                  ))}
+                </ul>
+                {activeUploads && <p className="pb-3 text-[12.5px] text-ink-3">{t('Indexing can take a minute for long documents. Keep this tab open until it finishes.')}</p>}
+              </div>
+            )}
+          </Card>
 
-        <StorageCard className="h-fit" />
-      </div>
+          <StorageCard className="h-fit" />
+        </div>
+      )}
 
-      <Card className="mt-6">
+      <Card className={cn(canManage && 'mt-6')}>
         <CardHeader
           eyebrow={t('Knowledge base')}
           title={t('Your documents')}
-          description={t('Every document your company has uploaded. Archived documents no longer inform answers until you restore them.')}
+          description={
+            canManage
+              ? t('Every document your company has uploaded. Open one to see the text the assistant reads. Archived documents no longer inform answers until you restore them.')
+              : t('Every document your company has uploaded. Open one to see the text the assistant reads. Archived documents no longer inform answers.')
+          }
           actions={
             docs.length > 0 && (
               <div className="relative">
@@ -420,12 +437,12 @@ export default function Documents() {
             <EmptyState
               icon={FileText}
               title={t('No documents yet')}
-              description={t('Upload your handbooks and policies so the assistant can answer from them.')}
-              action={
+              description={canManage ? t('Upload your handbooks and policies so the assistant can answer from them.') : t('Documents appear here once an administrator uploads them.')}
+              action={canManage && (
                 <Button variant="secondary" icon={<FileUp className="h-4 w-4" />} onClick={() => fileInput.current?.click()}>
                   {t('Upload a document')}
                 </Button>
-              }
+              )}
             />
           ) : filtered.length === 0 ? (
             <EmptyState icon={Search} title={t('No matching documents')} description={t('Nothing matches “{query}”.', { query })} />
@@ -440,9 +457,11 @@ export default function Documents() {
                     {reviews && <Th className="hidden sm:table-cell">{t('Review by')}</Th>}
                     <Th className="hidden sm:table-cell text-end">{t('Chunks')}</Th>
                     <Th>{t('Status')}</Th>
-                    <Th className="text-end">
-                      <span className="sr-only">{t('Actions')}</span>
-                    </Th>
+                    {canManage && (
+                      <Th className="text-end">
+                        <span className="sr-only">{t('Actions')}</span>
+                      </Th>
+                    )}
                   </tr>
                 </THead>
                 <tbody>
@@ -452,9 +471,15 @@ export default function Documents() {
                         <div className="flex items-center gap-3">
                           <FileBadge name={d.filename} />
                           <div className="min-w-0">
-                            <p className="max-w-[260px] truncate font-medium text-ink" title={d.filename}>
-                              {d.filename}
-                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setReading(d)}
+                              title={d.filename}
+                              className="block max-w-[260px] truncate rounded text-start font-medium text-ink underline decoration-ink-3/40 underline-offset-4 hover:text-primary hover:decoration-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                            >
+                              <span className="sr-only">{t('Read')} </span>
+                              <bdi>{d.filename}</bdi>
+                            </button>
                             <p className="text-2xs text-ink-3">
                               {t('Version {version}', { version: d.version })}
                               {d.uploaded_by && <> · {t('by {name}', { name: d.uploaded_by })}</>}
@@ -469,7 +494,7 @@ export default function Documents() {
                           <AccessCell
                             doc={d}
                             departments={departments.data}
-                            onEdit={departmentsFeature !== false || d.restricted ? () => setAccessDoc(d) : undefined}
+                            onEdit={canManage && (departmentsFeature !== false || d.restricted) ? () => setAccessDoc(d) : undefined}
                           />
                         </Td>
                       )}
@@ -488,22 +513,24 @@ export default function Documents() {
                           <Badge tone="neutral">{humanize(d.status)}</Badge>
                         )}
                       </Td>
-                      <Td className="text-end">
-                        <div className="flex justify-end gap-1">
-                          {d.status === 'archived' ? (
-                            <Button variant="ghost" size="sm" icon={<ArchiveRestore className="h-3.5 w-3.5" />} onClick={() => setAction({ kind: 'unarchive', doc: d })} aria-label={t('Restore {file}', { file: d.filename })}>
-                              <span className={actionLabel}>{t('Restore')}</span>
+                      {canManage && (
+                        <Td className="text-end">
+                          <div className="flex justify-end gap-1">
+                            {d.status === 'archived' ? (
+                              <Button variant="ghost" size="sm" icon={<ArchiveRestore className="h-3.5 w-3.5" />} onClick={() => setAction({ kind: 'unarchive', doc: d })} aria-label={t('Restore {file}', { file: d.filename })}>
+                                <span className={actionLabel}>{t('Restore')}</span>
+                              </Button>
+                            ) : (
+                              <Button variant="ghost" size="sm" icon={<Archive className="h-3.5 w-3.5" />} onClick={() => setAction({ kind: 'archive', doc: d })} aria-label={t('Archive {file}', { file: d.filename })}>
+                                <span className={actionLabel}>{t('Archive')}</span>
+                              </Button>
+                            )}
+                            <Button variant="danger-ghost" size="sm" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => setAction({ kind: 'delete', doc: d })} aria-label={t('Delete {file}', { file: d.filename })}>
+                              <span className={actionLabel}>{t('Delete')}</span>
                             </Button>
-                          ) : (
-                            <Button variant="ghost" size="sm" icon={<Archive className="h-3.5 w-3.5" />} onClick={() => setAction({ kind: 'archive', doc: d })} aria-label={t('Archive {file}', { file: d.filename })}>
-                              <span className={actionLabel}>{t('Archive')}</span>
-                            </Button>
-                          )}
-                          <Button variant="danger-ghost" size="sm" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => setAction({ kind: 'delete', doc: d })} aria-label={t('Delete {file}', { file: d.filename })}>
-                            <span className={actionLabel}>{t('Delete')}</span>
-                          </Button>
-                        </div>
-                      </Td>
+                          </div>
+                        </Td>
+                      )}
                     </Tr>
                   ))}
                 </tbody>
@@ -514,12 +541,15 @@ export default function Documents() {
         </div>
       </Card>
 
-      <Alert tone="info" className="mt-6" title={t('About archiving')}>
-        {t('Archiving takes a document out of the assistant’s answers without deleting it, and can be undone at any time. Archived documents still count toward your storage; delete a document to remove it for good.')}
-      </Alert>
+      {canManage && (
+        <Alert tone="info" className="mt-6" title={t('About archiving')}>
+          {t('Archiving takes a document out of the assistant’s answers without deleting it, and can be undone at any time. Archived documents still count toward your storage; delete a document to remove it for good.')}
+        </Alert>
+      )}
 
+      <DocumentTextDialog doc={reading} onClose={() => setReading(null)} />
       {reviews && <DocumentReviewDialog doc={reviewing} onClose={() => setReviewing(null)} />}
-      {showAccess && <DocumentAccessDialog doc={accessDoc} onClose={() => setAccessDoc(null)} />}
+      {showAccess && canManage && <DocumentAccessDialog doc={accessDoc} onClose={() => setAccessDoc(null)} />}
 
       <ConfirmDialog
         open={!!action}

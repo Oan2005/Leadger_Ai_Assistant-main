@@ -3,9 +3,9 @@ Admin document routes.
 =======================
 
 Admin-only endpoints for ingesting, archiving, and unarchiving
-company documents in the knowledge base.
+company documents in the knowledge base. HR can list and read them.
 """
-from app.auth.user_auth import caller_profile
+from app.auth.user_auth import caller_profile, require_hr_admin
 import asyncio
 import contextvars
 import functools
@@ -32,11 +32,12 @@ from .route_services import create_documents, documents, archive_documents_from_
 from .route_services import embedd_chunks, extract_to_objects
 from .route_services import get_namespace_by_company_id
 from .route_services import get_user_by_id, require_admin
-from ..RAG.vector_database.pincecone_operations import delete_chunks, status_documents
+from ..RAG.vector_database.pincecone_operations import delete_chunks, fetch_document_chunks, status_documents
 from ..database.crud.company_crud import can_add_to_namespace
 from ..RAG.response_cache import invalidate_document
+from ..RAG.document_text import sections_from_chunks
 from ..RAG.ingestion.scan_check import scanned_page_count
-from ..database.crud.documents_crud import find_duplicate, list_company_documents, replace_document
+from ..database.crud.documents_crud import find_duplicate, get_live_document, list_company_documents, replace_document
 from ..rate_limit import limit_upload
 from ..plans import DEPARTMENT_DOCUMENTS
 from ..usage_limits import ensure_feature, storage_limit_error
@@ -524,12 +525,30 @@ def _record_document(actor: dict, action: str, document_id: str) -> None:
 
 
 @admin_router.get("/documents")
-def list_documents(current_user=Depends(require_admin)):
+def list_documents(current_user=Depends(require_hr_admin)):
     """The company's ready and archived documents, newest first (deleted ones are left out)."""
     requested_info = caller_profile(current_user, get_user_by_id)
     if not requested_info:
         raise HTTPException(status_code=404, detail="User information not found.")
     return {"documents": list_company_documents(requested_info["company_id"])}
+
+
+@admin_router.get("/documents/{document_id}/content")
+def read_document(document_id: UUID, current_user=Depends(require_hr_admin)):
+    """The text the assistant reads from a document, section by section. Admins and HR can read every
+    document of their company, including archived ones and those limited to some departments."""
+    requested_info = caller_profile(current_user, get_user_by_id)
+    if not requested_info:
+        raise HTTPException(status_code=404, detail="User information not found.")
+    document = get_live_document(requested_info["company_id"], str(document_id))
+    if not document:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    try:
+        chunks = fetch_document_chunks(document["document_id"], str(document.pop("namespace")).lower())
+    except Exception:
+        logger.exception("Could not read the text of document %s", document_id)
+        raise HTTPException(status_code=503, detail="The document's text can't be read right now. Please try again.")
+    return {**document, "sections": sections_from_chunks(chunks)}
 
 
 #works good

@@ -30,7 +30,7 @@ import psycopg2  # noqa: E402
 from app.database.crud import departments_crud as crud  # noqa: E402
 from app.database.crud import invitation_crud  # noqa: E402
 from app.database.crud.documents_crud import (  # noqa: E402
-    create_documents, documents, list_company_documents, replace_document,
+    create_documents, documents, get_live_document, list_company_documents, replace_document,
 )
 from app.RAG import document_access  # noqa: E402
 
@@ -146,6 +146,19 @@ class MigrationTests(DbTestCase):
         run_sql("DELETE FROM users WHERE company_id = %s; DELETE FROM companies WHERE company_id = %s", (self.globex, self.globex))
         self.assertEqual(run_sql("SELECT count(*) FROM departments WHERE company_id = %s", (self.globex,)), [(0,)])
         self.assertEqual(run_sql("SELECT count(*) FROM user_departments"), [(0,)])
+
+
+class LiveDocumentTests(DbTestCase):
+    def test_only_the_companys_own_undeleted_documents(self):
+        ready = document(self.acme, "leave.pdf", restricted=True, department_ids=[self.sales])
+        archived = document(self.acme, "old.pdf", status="archived")
+        deleted = document(self.acme, "gone.pdf", status="deleted")
+        self.assertEqual(get_live_document(self.acme, ready),
+                         {"document_id": ready, "filename": "leave.pdf", "version": 1, "status": "ready", "namespace": "acme"})
+        self.assertEqual(get_live_document(self.acme, archived)["status"], "archived")
+        self.assertIsNone(get_live_document(self.acme, deleted))
+        self.assertIsNone(get_live_document(self.globex, ready))
+        self.assertIsNone(get_live_document(self.acme, str(uuid.uuid4())))
 
 
 class DepartmentTests(DbTestCase):

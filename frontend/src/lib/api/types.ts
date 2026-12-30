@@ -137,6 +137,16 @@ export interface CompanyDocument {
   department_ids: string[];
 }
 
+/** GET /documents/{id}/content: the text the assistant reads, in reading order (admins and HR). */
+export interface DocumentContent {
+  document_id: string;
+  filename: string;
+  version: number;
+  status: CompanyDocument['status'];
+  /** `headings` is the path to the section, outermost first; empty for text outside any heading. */
+  sections: { headings: string[]; passages: string[] }[];
+}
+
 /** Who can get answers from a document (PUT /documents/{id}/access, and uploads). */
 export interface DocumentAccess { restricted: boolean; department_ids: string[] }
 

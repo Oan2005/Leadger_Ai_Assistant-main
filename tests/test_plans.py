@@ -309,7 +309,7 @@ class UsageEndpointTests(unittest.TestCase):
 
 class DocumentListEndpointTests(unittest.TestCase):
     def setUp(self):
-        self.client = app_with(uploads.admin_router, {user_auth.require_admin: lambda: SimpleNamespace(id="admin-a")})
+        self.client = app_with(uploads.admin_router, {user_auth.require_hr_admin: lambda: SimpleNamespace(id="admin-a")})
         self.listing = mock.MagicMock(return_value=[{"document_id": "d1", "filename": "Leave.pdf"}])
         for target, value in (
             ("get_user_by_id", mock.MagicMock(return_value={"user_id": "admin-a", "company_id": "company-a"})),

@@ -153,6 +153,20 @@ def get_filename(company_id: str, document_id: str) -> str | None:
     return row[0] if row else None
 
 
+def get_live_document(company_id: str, document_id: str) -> dict | None:
+    """A company's ready or archived document and the namespace its text is in; None if it isn't
+    the company's, or was deleted."""
+    with connect_to_database(autocommit=True) as con, con.cursor() as cur:
+        cur.execute(
+            """SELECT d.document_id::text, d.filename, d.version, d.status, c.namespace
+               FROM documents d JOIN companies c ON c.company_id = d.company_id
+               WHERE d.company_id = %s AND d.document_id = %s AND d.status <> 'deleted'""",
+            (company_id, str(document_id)),
+        )
+        row = cur.fetchone()
+    return dict(zip(("document_id", "filename", "version", "status", "namespace"), row)) if row else None
+
+
 def get_documents(company_id:str):
     try:
         with connect_to_database() as conn:

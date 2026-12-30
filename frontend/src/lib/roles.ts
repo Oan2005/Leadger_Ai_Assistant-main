@@ -33,7 +33,7 @@ export const ROLE_LABEL: Record<KnownRole, string> = {
 
 export const ROLE_DESCRIPTION: Record<KnownRole, string> = {
   employee: /* i18n */ 'Can ask the assistant, send questions to HR and manage their own profile.',
-  hr: /* i18n */ 'Employee access plus analytics, knowledge-base usage and the HR inbox.',
+  hr: /* i18n */ 'Employee access plus analytics, reading documents and the HR inbox.',
   admin: /* i18n */ 'Full control: documents, people, invitations, analytics and company settings.',
 };
 
@@ -58,7 +58,7 @@ export const NAV: NavItem[] = [
   { to: '/hr-inbox', label: /* i18n */ 'HR inbox', icon: Inbox, roles: ['admin', 'hr'], section: 'workspace' },
   { to: '/policy-gaps', label: /* i18n */ 'Missing policies', icon: FileQuestion, roles: ['admin', 'hr'], section: 'workspace' },
   { to: '/approved-answers', label: /* i18n */ 'Approved answers', icon: BadgeCheck, roles: ['admin', 'hr'], section: 'workspace' },
-  { to: '/documents', label: /* i18n */ 'Documents', icon: FileText, roles: ['admin'], section: 'manage' },
+  { to: '/documents', label: /* i18n */ 'Documents', icon: FileText, roles: ['admin', 'hr'], section: 'manage' },
   { to: '/people', label: /* i18n */ 'People', icon: Users, roles: ['admin'], section: 'manage' },
   { to: '/invitations', label: /* i18n */ 'Invitations', icon: Send, roles: ['admin'], section: 'manage' },
   { to: '/settings/company', label: /* i18n */ 'Company', icon: Building2, roles: ['admin'], section: 'manage' },

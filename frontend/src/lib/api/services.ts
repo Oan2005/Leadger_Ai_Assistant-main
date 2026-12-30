@@ -17,6 +17,7 @@ import type {
   CompanyUsage,
   Department,
   DocumentAccess,
+  DocumentContent,
   DocumentReview,
   NotificationSettings,
   ReportSchedule,
@@ -142,6 +143,8 @@ export const documentsApi = {
   storage: async () => toStorage(await api<unknown>('/namespace/stats/')),
   /** The company's ready and archived documents, newest first. */
   list: async () => (await api<{ documents: CompanyDocument[] }>('/documents')).documents,
+  /** The text the assistant reads from a document. Admins and HR. */
+  content: (id: string) => api<DocumentContent>(`/documents/${encodeURIComponent(id)}/content`),
   /** Sets (or with null clears) the next review date, YYYY-MM-DD. Pro and Max. */
   setReviewDate: (id: string, reviewBy: string | null) =>
     api<DocumentReview>(`/documents/${encodeURIComponent(id)}/review-date`, { method: 'PUT', json: { review_by: reviewBy } }),

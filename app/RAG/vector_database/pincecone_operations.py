@@ -119,6 +119,30 @@ def _set_document_status(document_id: str, namespace_name: str, status: str) -> 
         namespace=namespace_name,
     )
     return response.matched_records or 0
+# Each fetched chunk carries its 1024-number vector (about 20 KB), so pages are kept small.
+FETCH_PAGE_SIZE = 100
+
+
+def fetch_document_chunks(document_id: str, namespace_name: str) -> list[dict]:
+    """The metadata of every chunk of a document (ready or archived), in reading order.
+
+    Matches come back a page at a time and in no useful order, so all pages are read, then sorted."""
+    chunks, token = [], None
+    while True:
+        page = index.fetch_by_metadata(
+            filter={"document_id": {"$eq": document_id}},
+            namespace=namespace_name,
+            limit=FETCH_PAGE_SIZE,
+            pagination_token=token,
+        )
+        chunks += [dict(vector.metadata or {}) for vector in page.vectors.values()]
+        token = page.pagination.next if page.pagination else None
+        if not token:
+            break
+    # Pinecone returns numbers as floats.
+    return sorted(chunks, key=lambda chunk: int(chunk.get("chunk_index", 0)))
+
+
 def delete_chunks(document_id, namespace_name):
     try:
         response = index.delete(

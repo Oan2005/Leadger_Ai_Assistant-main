@@ -108,8 +108,7 @@ export const ar: Record<string, string> = {
   '{role} access': 'صلاحيات {role}',
   'Full control: documents, people, invitations, analytics and company settings.':
     'تحكم كامل: المستندات والأشخاص والدعوات والتحليلات وإعدادات الشركة.',
-  'Employee access plus analytics, knowledge-base usage and the HR inbox.':
-    'صلاحيات الموظف، بالإضافة إلى التحليلات واستخدام قاعدة المعرفة وصندوق الموارد البشرية.',
+  'Employee access plus analytics, reading documents and the HR inbox.': 'صلاحيات الموظف بالإضافة إلى التحليلات وقراءة المستندات وصندوق وارد الموارد البشرية.',
   'Can ask the assistant, send questions to HR and manage their own profile.':
     'يمكنه سؤال المساعد وإرسال الأسئلة إلى الموارد البشرية وإدارة ملفه الشخصي.',
   'Loading your workspace…': 'جارٍ تحميل مساحة العمل…',
@@ -719,7 +718,17 @@ export const ar: Record<string, string> = {
   'This upload would go over your plan’s storage limit. Delete documents you no longer need to make room.': 'سيتجاوز هذا الرفع حدّ التخزين في خطتك. احذف المستندات التي لم تعد بحاجة إليها لإتاحة مساحة.',
   'Plan & usage': 'الخطة والاستخدام',
   'Your documents': 'مستنداتك',
-  'Every document your company has uploaded. Archived documents no longer inform answers until you restore them.': 'جميع المستندات التي رفعتها شركتك. لا تُستخدم المستندات المؤرشفة في الإجابات حتى تستعيدها.',
+  'Every document your company has uploaded. Open one to see the text the assistant reads. Archived documents no longer inform answers until you restore them.': 'جميع المستندات التي رفعتها شركتك. افتح أي مستند لترى النص الذي يقرؤه المساعد. لا تُستخدم المستندات المؤرشفة في الإجابات حتى تستعيدها.',
+  'Every document your company has uploaded. Open one to see the text the assistant reads. Archived documents no longer inform answers.': 'جميع المستندات التي رفعتها شركتك. افتح أي مستند لترى النص الذي يقرؤه المساعد. لا تُستخدم المستندات المؤرشفة في الإجابات.',
+  'The handbooks, policies and guides your assistant answers from. Open one to read its text. Administrators add and remove documents.': 'الأدلة والسياسات والإرشادات التي يجيب منها المساعد. افتح أي مستند لقراءة نصه. يضيف المسؤولون المستندات ويحذفونها.',
+  'Documents appear here once an administrator uploads them.': 'تظهر المستندات هنا بعد أن يرفعها أحد المسؤولين.',
+  'Read': 'قراءة',
+  'This is the text the assistant answers from, not the original file: images and page layout aren’t kept, and tables are written out as sentences. If something here is wrong, the assistant’s answers can be wrong too.': 'هذا هو النص الذي يجيب منه المساعد، وليس الملف الأصلي: لا تُحفظ الصور ولا تنسيق الصفحات، وتُكتب الجداول على شكل جمل. إذا كان هنا خطأ ما، فقد تكون إجابات المساعد خاطئة أيضًا.',
+  'This document is archived, so it doesn’t inform answers right now.': 'هذا المستند مؤرشف، لذلك لا يُستخدم في الإجابات حاليًا.',
+  'Text of {file}': 'نص {file}',
+  'No text to show': 'لا يوجد نص لعرضه',
+  'The assistant has no text from this document.': 'ليس لدى المساعد أي نص من هذا المستند.',
+  'The document\'s text can\'t be read right now. Please try again.': 'تتعذّر قراءة نص المستند الآن. حاول مرة أخرى.',
   'Search by name': 'البحث بالاسم',
   'No documents yet': 'لا توجد مستندات بعد',
   'Upload your handbooks and policies so the assistant can answer from them.': 'ارفع أدلة الموظفين والسياسات ليتمكن المساعد من الإجابة منها.',

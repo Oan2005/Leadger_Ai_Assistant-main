@@ -355,8 +355,10 @@ export const ar: Record<string, string> = {
   'Needs attention': 'تحتاج إلى متابعة',
   'Recent activity': 'النشاط الأخير',
   'Latest questions': 'أحدث الأسئلة',
-  'The ten most recent questions to the assistant, who asked them and what it answered.':
-    'آخر عشرة أسئلة طُرحت على المساعد، ومن طرحها، وبماذا أجاب.',
+  'The most recent questions to the assistant, up to ten per category. Greetings and thanks aren’t shown.': 'أحدث الأسئلة الموجّهة إلى المساعد، حتى عشرة أسئلة لكل فئة. لا تظهر التحيات وعبارات الشكر.',
+  'Filter by category': 'التصفية حسب الفئة',
+  'More categories': 'فئات أخرى',
+  'Fewer categories': 'فئات أقل',
   'Show full answer': 'عرض الإجابة كاملة',
   'Hide answer': 'إخفاء الإجابة',
   'No answers yet': 'لا توجد إجابات بعد',

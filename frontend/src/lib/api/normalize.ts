@@ -163,6 +163,11 @@ export function toDashboard(body: unknown): DashboardData {
   return { ...toAnalytics(body), recentActivity: Array.isArray(raw) ? raw.map(toActivity) : [] };
 }
 
+export const toQuestions = (body: unknown): RecentActivity[] => {
+  const raw = (body as { questions?: unknown[] } | null)?.questions;
+  return Array.isArray(raw) ? raw.map(toActivity) : [];
+};
+
 export function toFlagged(body: unknown): FlaggedData {
   const b = (body ?? {}) as { questions?: unknown[]; limit?: unknown };
   return {

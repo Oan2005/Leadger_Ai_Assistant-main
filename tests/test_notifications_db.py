@@ -251,6 +251,7 @@ class WeeklyNumbersTests(DbTestCase):
         question(acme, ben, start - timedelta(hours=1), topic="payroll")              # the week before
         question(acme, ben, end, topic="payroll")                                     # after: next report
         question(other, ana, start + timedelta(hours=5))                              # another company
+        question(acme, user(acme, "employee", "cy@acme.example"), start + timedelta(hours=3), topic="small_talk")  # "hi"
         run_sql("INSERT INTO hr_requests (company_id, user_id, question, created_at) VALUES (%s, %s, 'a', %s), (%s, %s, 'b', %s)",
                 (acme, ana, start - timedelta(days=3), acme, ben, start))
         run_sql("INSERT INTO hr_requests (company_id, user_id, question, status) VALUES (%s, %s, 'c', 'answered')", (acme, ana))

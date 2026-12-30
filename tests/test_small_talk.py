@@ -47,6 +47,46 @@ class SmallTalkDetectionTests(unittest.TestCase):
             with self.subTest(message=message):
                 self.assertEqual(small_talk_reply(message), REPLIES[key])
 
+    def test_questions_about_the_assistant(self):
+        for language, messages in {
+            "en": ["who are you?", "Hi, who are you", "What can you do?", "what’s your name", "are you a real person?",
+                   "how can you help me?", "tell me about yourself", "hello bro talk breif about yourself?"],
+            "ar": ["من أنت؟", "مين انت", "مرحباً، من أنتَ؟", "ما اسمك؟", "ماذا يمكنك أن تفعل؟", "شو بتقدر تعمل؟",
+                   "كيف يمكنك مساعدتي؟", "هل أنت روبوت؟", "عرفني بنفسك"],
+        }.items():
+            for message in messages:
+                with self.subTest(message=message):
+                    self.assertEqual(small_talk_reply(message), REPLIES[("about", language)])
+
+    def test_openings_without_a_question_yet(self):
+        for language, messages in {
+            "en": ["can i ask you question?", "Can I ask you a question?", "hello, may I ask something?", "I have a question",
+                   "I need help", "can you help me please?", "help"],
+            "ar": ["ممكن أسألك سؤال؟", "هل يمكنني أن أسألك سؤالاً؟", "عندي سؤال", "السلام عليكم، لدي سؤال", "أحتاج إلى مساعدة",
+                   "ممكن تساعدني؟", "هل يمكنك مساعدتي لو سمحت"],
+        }.items():
+            for message in messages:
+                with self.subTest(message=message):
+                    self.assertEqual(small_talk_reply(message), REPLIES[("opening", language)])
+
+    def test_the_same_words_inside_a_real_question_are_not_small_talk(self):
+        for message in [
+            "can I ask you about sick leave?", "I have a question about my salary", "I need help with my insurance claim",
+            "who are you reporting harassment to", "what can you do if my manager refuses my leave", "who is the HR manager",
+            "what do you do in case of fire", "can I ask for unpaid leave", "tell me about the company",
+            "tell me about your leave policy", "how do I ask for help", "what is your refund policy", "can you help me book leave",
+            "عندي سؤال عن الإجازة", "ممكن أسألك عن الراتب؟", "من أنت مديره", "أحتاج مساعدة في التأمين", "من هو مدير الموارد البشرية؟",
+            "ماذا تفعل الشركة عند الاستقالة", "كم يوم إجازة سنوية إلي؟", "ما الذي يجب أن أعرفه عن مدونة السلوك؟",
+        ]:
+            with self.subTest(message=message):
+                self.assertIsNone(small_talk_reply(message))
+
+    def test_every_kind_has_a_reply_in_both_languages_and_analysis_labels(self):
+        from app.analysis.conversation_analysis import _SMALL_TALK
+        kinds = {kind for _, kind, _ in small_talk._PATTERNS}
+        self.assertEqual(set(REPLIES), {(k, l) for k in kinds for l in ("en", "ar")})
+        self.assertEqual(set(_SMALL_TALK), kinds)
+
     def test_a_greeting_followed_by_a_question_is_not_small_talk(self):
         for message in [
             "hi, how many annual leave days do I get?",
@@ -108,7 +148,7 @@ class NoDocumentsRouteTests(unittest.TestCase):
     def test_small_talk_never_reaches_retrieval(self):
         # Retrieval is where the question is rewritten, embedded, matched against approved answers,
         # searched in Pinecone and looked up in the cache: none of it runs for small talk.
-        for question in ["hello?", "thanks!", "bye", "مرحبا", "شكرا"]:
+        for question in ["hello?", "thanks!", "bye", "مرحبا", "شكرا", "who are you?", "ممكن أسألك سؤال؟"]:
             with self.subTest(question=question):
                 self.ask(question)
                 self.stream(question)

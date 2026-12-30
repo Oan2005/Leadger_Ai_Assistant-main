@@ -1,5 +1,5 @@
 import { api, ApiError, downloadFile, streamEvents, uploadFile } from './client';
-import { toAnalytics, toDashboard, toFlagged, toMembers, toStorage } from './normalize';
+import { toAnalytics, toDashboard, toFlagged, toMembers, toQuestions, toStorage } from './normalize';
 import type {
   AuditActor,
   AuditFilters,
@@ -257,6 +257,8 @@ export const analyticsApi = {
   /** `days`: only the last N days; omitted or null for all time. */
   company: async (days?: number | null) => toAnalytics(await api<unknown>('/analysis', { query: { days } })),
   dashboard: async () => toDashboard(await api<unknown>('/analysis_dashboard', { method: 'POST' })),
+  /** The ten newest questions on one topic. */
+  recentQuestions: async (topic: string) => toQuestions(await api<unknown>('/analysis/questions', { query: { topic } })),
   /** Unresolved questions and those flagged for HR review, newest first. */
   flagged: async () => toFlagged(await api<unknown>('/analysis/flagged')),
 };

@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta
 
 from psycopg2.extras import RealDictCursor
 
+from app.database.crud.conversation_analysis_crud import QUESTIONS_ONLY
 from app.database.db_connection import connect_to_database
 
 # What a person gets before they change anything (no notification_settings row).
@@ -158,7 +159,7 @@ def weekly_numbers(company_id: str, start: datetime, end: datetime) -> dict:
     params = {"company_id": company_id, "start": start, "end": end, "previous": start - (end - start)}
     with connect_to_database(autocommit=True) as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute(
-            """
+            f"""
             SELECT count(*) FILTER (WHERE c.created_at >= %(start)s)                               AS questions,
                    count(*) FILTER (WHERE c.created_at < %(start)s)                                AS previous_questions,
                    count(DISTINCT c.user_id) FILTER (WHERE c.created_at >= %(start)s)              AS people,
@@ -167,17 +168,18 @@ def weekly_numbers(company_id: str, start: datetime, end: datetime) -> dict:
             FROM conversations c
             LEFT JOIN conversation_analysis ca ON ca.conversation_id = c.conversation_id
             WHERE c.company_id = %(company_id)s AND c.created_at >= %(previous)s AND c.created_at < %(end)s
+              AND {QUESTIONS_ONLY}
             """,
             params,
         )
         numbers = dict(cur.fetchone())
         cur.execute(
-            """
+            f"""
             SELECT ca.topic, count(*) AS questions
             FROM conversations c
             JOIN conversation_analysis ca ON ca.conversation_id = c.conversation_id
             WHERE c.company_id = %(company_id)s AND c.created_at >= %(start)s AND c.created_at < %(end)s
-              AND ca.topic IS NOT NULL
+              AND ca.topic IS NOT NULL AND {QUESTIONS_ONLY}
             GROUP BY ca.topic
             ORDER BY questions DESC, ca.topic
             LIMIT 5

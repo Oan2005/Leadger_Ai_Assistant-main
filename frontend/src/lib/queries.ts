@@ -81,6 +81,10 @@ export const useAnalytics = (days: number | null = null) =>
 
 export const useDashboard = () => useQuery({ queryKey: qk.dashboard, queryFn: analyticsApi.dashboard, staleTime: 60_000, retry: 1 });
 
+/** The newest questions on one topic; nothing is asked for while `topic` is null (the dashboard has the newest of all). */
+export const useRecentQuestions = (topic: string | null) =>
+  useQuery({ queryKey: [...qk.dashboard, 'questions', topic], queryFn: () => analyticsApi.recentQuestions(topic!), enabled: topic !== null, staleTime: 60_000, retry: 1 });
+
 export const useFlagged = () => useQuery({ queryKey: qk.flagged, queryFn: analyticsApi.flagged, staleTime: 30_000, retry: 1 });
 
 /** The company's departments (admins). Readable on every plan, so restrictions stay visible after a downgrade. */

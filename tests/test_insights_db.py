@@ -26,7 +26,7 @@ from tests import support  # noqa: E402,F401  (must run before any `app` import)
 
 import psycopg2  # noqa: E402
 
-from app.database.crud import analysis_crud, exports_crud, policy_gaps_crud  # noqa: E402
+from app.database.crud import analysis_crud, dashboard_analysis_crud, exports_crud, policy_gaps_crud  # noqa: E402
 
 # The production columns these queries read (introspected), before migration 009.
 SCHEMA = """
@@ -241,6 +241,56 @@ class AnalyticsPeriodTests(InsightsDbTestCase):
         self.assertEqual([t["topic"] for t in recent["topics"]], ["remote_work"])
         self.assertEqual(sum(s["count"] for s in recent["sentiment_distribution"]), 1)
         self.assertEqual(len(recent["questions_over_time"]), 1)
+
+
+class SmallTalkTests(InsightsDbTestCase):
+    """Greetings and thanks are stored, but HR and admins see questions only."""
+
+    def test_no_figure_counts_small_talk(self):
+        self.ask("How many leave days?", topic="annual_leave", missing=False, resolved=True)
+        run_sql("UPDATE conversations SET confidence = 0.25, response_time_ms = 900")
+        before = analysis_crud.get_company_analytics(self.acme)
+        greeting = self.ask("hello", topic="small_talk", user=self.sam, when=ago(days=3), missing=False, resolved=True)
+        run_sql("UPDATE conversations SET confidence = 1, response_time_ms = 1 WHERE conversation_id = %s", (greeting,))
+        self.assertEqual(analysis_crud.get_company_analytics(self.acme), before)
+        self.assertEqual(before["overview"]["active_users"], 1)
+
+    def test_exports_leave_small_talk_out(self):
+        self.ask("hello", topic="small_talk")
+        self.ask("Work abroad?")
+        self.assertEqual([r[3] for r in exports_crud.questions(self.acme)], ["Work abroad?"])
+
+    def test_recent_questions_by_topic(self):
+        for i in range(11):
+            self.ask(f"Leave {i}", topic="annual_leave", when=ago(hours=50 - i))
+        self.ask("Work abroad?", when=ago(days=5))
+        self.ask("Just asked", analysed=False, when=ago(minutes=1))
+        self.ask("thanks", topic="small_talk", when=ago(seconds=5))
+        self.ask("Theirs", company=self.globex, user=self.person(self.globex, "Gus", "employee"))
+        recent = lambda topic=None: [q["question"] for q in dashboard_analysis_crud.recent_questions(self.acme, topic)]
+        self.assertEqual(recent(), ["Just asked"] + [f"Leave {i}" for i in range(10, 1, -1)])
+        self.assertEqual(recent("annual_leave"), [f"Leave {i}" for i in range(10, 0, -1)])
+        self.assertEqual(recent("remote_work"), ["Work abroad?"])  # older than the ten newest, still found
+        self.assertEqual(recent("small_talk"), [])
+        self.assertEqual(recent("nope"), [])
+
+    def test_labelling_older_small_talk(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from scripts import label_small_talk
+        self.ask("hello?", topic="other", hr=True)
+        self.ask("Hello, how many leave days?", topic="annual_leave")
+        topics = lambda: sorted(run_sql("SELECT topic, needs_hr_review, missing_document, resolved FROM conversation_analysis"))
+        before = topics()
+        with redirect_stdout(StringIO()) as out:
+            label_small_talk.main([])
+        self.assertIn("1 message(s) to label", out.getvalue())
+        self.assertEqual(topics(), before)  # only listed
+        with redirect_stdout(StringIO()) as out:
+            label_small_talk.main(["--apply"])
+            label_small_talk.main(["--apply"])
+        self.assertIn("0 message(s) labelled", out.getvalue())
+        self.assertEqual(topics(), [("annual_leave", False, True, False), ("small_talk", False, False, True)])
 
 
 if __name__ == "__main__":

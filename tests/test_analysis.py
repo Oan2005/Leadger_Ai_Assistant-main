@@ -33,6 +33,9 @@ class ClassifyTests(unittest.TestCase):
     def test_code_fence_is_accepted(self):
         self.assertEqual(self.classify(f"```json\n{GOOD}\n```")[0]["department"], "HR")
 
+    def test_the_llm_cannot_label_a_question_as_small_talk(self):  # it would disappear from every list
+        self.assertEqual(self.classify(GOOD.replace("annual_leave", "small_talk"))[0]["topic"], "other")
+
     def test_unknown_topic_becomes_other(self):
         self.assertEqual(self.classify(GOOD.replace("annual_leave", "Parking Spaces"))[0]["topic"], "other")
 
@@ -47,10 +50,12 @@ class ClassifyTests(unittest.TestCase):
         self.assertIn("402 credits", str(ctx.exception))
 
     def test_small_talk_needs_no_llm_call(self):
-        for question, sentiment in [("hello chat", "neutral"), ("thanks!", "positive"), ("مرحبا", "neutral")]:
+        for question, sentiment in [("hello chat", "neutral"), ("thanks!", "positive"), ("مرحبا", "neutral"),
+                                    ("who are you?", "neutral"), ("عندي سؤال", "neutral")]:
             with self.subTest(question=question):
                 fields, create = self.classify(question=question)
                 create.assert_not_called()
+                self.assertEqual(fields["topic"], "small_talk")
                 self.assertEqual((fields["sentiment"], fields["resolved"], fields["needs_hr_review"]),
                                  (sentiment, True, False))
 

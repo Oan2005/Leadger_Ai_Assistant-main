@@ -303,7 +303,7 @@ def _serve_approved(approved, company_id, session_id, user_id, question, started
 
 
 def _small_talk_turn(question: str, current_user, session_id: str, conversation_id: str, started: float) -> dict | None:
-    """Greetings, thanks and goodbyes ("hi", "thanks!", "مرحبا"): answered before anything is
+    """Greetings, thanks, goodbyes, "who are you?" and "can I ask a question?": answered before anything is
     embedded, searched or looked up, so the reply is immediate. They never reach the LLM and don't
     count against the daily question limit. The whole message must be small talk
     (app/RAG/small_talk.py), so "hi, how many leave days do I get?" is still a question. None for

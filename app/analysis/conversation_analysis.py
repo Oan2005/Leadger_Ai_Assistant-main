@@ -14,6 +14,7 @@ from pydantic import BaseModel, ValidationError, field_validator
 
 from app.analysis.analysis_model import EXTRA_BODY, MAX_TOKENS, MODEL, client
 from app.database.crud.conversation_analysis_crud import (
+    SMALL_TALK_TOPIC,
     conversation_analysis, get_conversation_analysis, insert_conversation_analysis,
 )
 from app.RAG.small_talk import small_talk_kind
@@ -539,13 +540,15 @@ class _Analysis(BaseModel):
         return value if value in TOPICS else "other"
 
 
-# Greetings, thanks and goodbyes get a canned reply (app/RAG/small_talk.py). An LLM can't agree with
+# Greetings, thanks, "who are you?" and the like get a canned reply (app/RAG/small_talk.py). An LLM can't agree with
 # itself on whether "hello" was "resolved" (it flipped on 5 of 6 greetings in the 2026-12-11
 # comparison), so they are labelled here, without a call.
 _SMALL_TALK = {
-    "greeting": dict(topic="other", department="Other", sentiment="neutral"),
-    "thanks": dict(topic="other", department="Other", sentiment="positive"),
-    "bye": dict(topic="other", department="Other", sentiment="neutral"),
+    "greeting": dict(topic=SMALL_TALK_TOPIC, department="Other", sentiment="neutral"),
+    "thanks": dict(topic=SMALL_TALK_TOPIC, department="Other", sentiment="positive"),
+    "bye": dict(topic=SMALL_TALK_TOPIC, department="Other", sentiment="neutral"),
+    "about": dict(topic=SMALL_TALK_TOPIC, department="Other", sentiment="neutral"),
+    "opening": dict(topic=SMALL_TALK_TOPIC, department="Other", sentiment="neutral"),
 }
 
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$")

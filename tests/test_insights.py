@@ -264,5 +264,24 @@ class AnalyticsPeriodRouteTests(RouteTestCase):
             self.assertEqual(analytics.call_args.args, ("company-a", None))
 
 
+class RecentQuestionsRouteTests(unittest.TestCase):
+    def ask(self, role, query=""):
+        client, p = client_for(analysis_metrics_route.analysis_chat_route, role=role)
+        self.addCleanup(p.stop)
+        with mock.patch.object(analysis_metrics_route, "caller_profile", return_value=PROFILE), \
+                mock.patch.object(analysis_metrics_route, "recent_questions", return_value=[{"question": "q"}]) as recent:
+            return client.get("/analysis/questions" + query), recent
+
+    def test_hr_reads_one_category_of_their_own_company(self):
+        res, recent = self.ask("hr", "?topic=insurance")
+        self.assertEqual(res.json(), {"questions": [{"question": "q"}]})
+        recent.assert_called_once_with("company-a", "insurance")
+
+    def test_employees_are_refused(self):
+        res, recent = self.ask("employee")
+        self.assertEqual(res.status_code, 403)
+        recent.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,7 @@
 """Rows for the CSV exports (app/routes/exports_route.py). Each returns tuples in its column order."""
 from datetime import datetime
 
+from app.database.crud.conversation_analysis_crud import QUESTIONS_ONLY
 from app.database.db_connection import connect_to_database
 
 MAX_ROWS = 50_000
@@ -19,7 +20,7 @@ def _since(since: datetime | None) -> dict:
 
 def questions(company_id: str, since: datetime | None = None, which: str = "all") -> list[tuple]:
     """Asked at, employee, role, question, answer, confidence, topic, department, sentiment,
-    resolved, needs HR review, missing document, from the answer cache. Newest first."""
+    resolved, needs HR review, missing document, from the answer cache. Newest first, small talk left out."""
     condition = QUESTION_FILTERS[which]  # a fixed string from the dict above, never request text
     with connect_to_database(autocommit=True) as conn, conn.cursor() as cur:
         cur.execute(
@@ -32,7 +33,7 @@ def questions(company_id: str, since: datetime | None = None, which: str = "all"
             LEFT JOIN conversation_analysis ca ON ca.conversation_id = c.conversation_id
             WHERE c.company_id = %(company_id)s
               AND (%(since)s::timestamptz IS NULL OR c.created_at >= %(since)s::timestamptz)
-              AND {condition}
+              AND {condition} AND {QUESTIONS_ONLY}
             ORDER BY c.created_at DESC
             LIMIT %(limit)s
             """,

@@ -1,5 +1,6 @@
 from app.database.db_connection import connect_to_database
 from app.database.crud.analysis_crud import get_company_analytics
+from app.database.crud.conversation_analysis_crud import QUESTIONS_ONLY
 
 
 FLAGGED_LIMIT = 200
@@ -11,7 +12,7 @@ def get_flagged_questions(company_id: str) -> dict:
     with connect_to_database(autocommit=True) as con:
         with con.cursor() as cur:
             cur.execute(
-                """
+                f"""
                 SELECT
                     c.conversation_id,
                     u.full_name,
@@ -31,7 +32,7 @@ def get_flagged_questions(company_id: str) -> dict:
                 FROM conversation_analysis ca
                 JOIN conversations c ON c.conversation_id = ca.conversation_id
                 LEFT JOIN users u ON u.user_id = c.user_id AND u.company_id = c.company_id
-                WHERE c.company_id = %s
+                WHERE c.company_id = %s AND {QUESTIONS_ONLY}
                   AND (ca.resolved = FALSE OR ca.needs_hr_review = TRUE)
                 ORDER BY c.created_at DESC
                 LIMIT %s;
@@ -62,19 +63,17 @@ def get_flagged_questions(company_id: str) -> dict:
     }
 
 
-def get_dashboard_data(company_id: str) -> dict:
-    """Return full dashboard data in two database round-trips."""
+RECENT_LIMIT = 10
 
-    # Base analytics (already one connection inside get_company_analytics)
-    base = get_company_analytics(company_id)
 
-    with connect_to_database() as con:
+def recent_questions(company_id: str, topic: str | None = None) -> list[dict]:
+    """The company's newest questions with the assistant's answers, on one topic or on all of them.
+    LEFT JOIN: a question is listed (without a topic) as soon as it is stored, before its background
+    analysis lands."""
+    with connect_to_database(autocommit=True) as con:
         with con.cursor() as cur:
-
-            # Recent questions, with the assistant's answer, for HR and admins. LEFT JOIN: a turn
-            # is listed as soon as it is stored, before its background analysis (topic) lands.
             cur.execute(
-                """
+                f"""
                 SELECT
                     c.conversation_id,
                     u.full_name,
@@ -87,29 +86,29 @@ def get_dashboard_data(company_id: str) -> dict:
                 FROM conversations c
                 JOIN users u ON c.user_id = u.user_id AND u.company_id = c.company_id
                 LEFT JOIN conversation_analysis ca ON c.conversation_id = ca.conversation_id
-                WHERE c.company_id = %s
+                WHERE c.company_id = %(company_id)s AND {QUESTIONS_ONLY}
+                  AND (%(topic)s::text IS NULL OR ca.topic = %(topic)s)
                 ORDER BY c.created_at DESC
-                LIMIT 10;
+                LIMIT %(limit)s;
                 """,
-                (company_id,),
+                {"company_id": company_id, "topic": topic, "limit": RECENT_LIMIT},
             )
-            recent_activities = [
-                {
-                    "conversation_id": str(conv_id),
-                    "employee": full_name,
-                    "role": role,
-                    "topic": topic,
-                    "created_at": created_at,
-                    "question": question,
-                    "answer": answer,
-                    "confidence": confidence,
-                }
-                for conv_id, full_name, role, topic, created_at, question, answer, confidence in cur.fetchall()
-            ]
-
-    return {**base, "recent_activities": recent_activities}
-
+            rows = cur.fetchall()
+    return [
+        {
+            "conversation_id": str(conv_id),
+            "employee": full_name,
+            "role": role,
+            "topic": topic,
+            "created_at": created_at,
+            "question": question,
+            "answer": answer,
+            "confidence": confidence,
+        }
+        for conv_id, full_name, role, topic, created_at, question, answer, confidence in rows
+    ]
 
 
-
-
+def get_dashboard_data(company_id: str) -> dict:
+    """The company's analytics and its newest questions."""
+    return {**get_company_analytics(company_id), "recent_activities": recent_questions(company_id)}

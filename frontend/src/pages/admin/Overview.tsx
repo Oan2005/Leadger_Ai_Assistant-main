@@ -1,10 +1,11 @@
 import { t } from '@/lib/i18n';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, CircleHelp, Clock3, FileUp, Flag, Gauge, MessagesSquare, UserPlus, Users } from 'lucide-react';
 import { useCurrentUser } from '@/lib/auth/AuthProvider';
-import { useDashboard, usePeople } from '@/lib/queries';
-import { firstName, formatDate, formatDuration, formatNumber, formatPercent, greeting } from '@/lib/format';
+import { cn } from '@/lib/cn';
+import { useDashboard, usePeople, useRecentQuestions } from '@/lib/queries';
+import { firstName, formatDate, formatDuration, formatNumber, formatPercent, greeting, humanize } from '@/lib/format';
 import { normalizeRole, roleLabel } from '@/lib/roles';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { StatTile } from '@/components/charts/StatTile';
@@ -46,6 +47,86 @@ function TeamCard() {
               ))}
             </dl>
           </>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+/** How many categories show before "More categories". */
+const TOPICS_SHOWN = 6;
+
+/** The newest questions, of all categories or one. Greetings and thanks are left out by the server. */
+function LatestQuestions() {
+  const dash = useDashboard();
+  const [topic, setTopic] = useState<string | null>(null);
+  const [allTopics, setAllTopics] = useState(false);
+  const byTopic = useRecentQuestions(topic);
+
+  const topics = dash.data?.topics ?? []; // most asked first
+  const visible = allTopics ? topics : topics.filter((c, i) => i < TOPICS_SHOWN || c.label === topic);
+  const list = topic === null ? dash : byTopic;
+  const items = topic === null ? dash.data?.recentActivity : byTopic.data;
+  const chip = (value: string | null, label: string, count: number) => (
+    <button
+      key={value ?? ''}
+      type="button"
+      aria-pressed={topic === value}
+      onClick={() => setTopic(value)}
+      className={cn(
+        'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
+        topic === value ? 'border-primary bg-primary text-primary-fg' : 'border-line-strong bg-surface text-ink-2 hover:bg-sunken hover:text-ink',
+      )}
+    >
+      {label}
+      <span className={cn('tabular text-[12px]', topic === value ? 'opacity-80' : 'text-ink-3')}>{formatNumber(count)}</span>
+    </button>
+  );
+
+  return (
+    <Card>
+      <CardHeader
+        eyebrow={t('Recent activity')}
+        title={t('Latest questions')}
+        description={t('The most recent questions to the assistant, up to ten per category. Greetings and thanks aren’t shown.')}
+      />
+      {dash.data && topics.length > 0 && (
+        <div role="group" aria-label={t('Filter by category')} className="mt-3 flex flex-wrap gap-2 px-5">
+          {chip(null, t('All'), dash.data.overview.total_questions)}
+          {visible.map((c) => chip(c.label, humanize(c.label), c.count))}
+          {topics.length > TOPICS_SHOWN && (
+            <button
+              type="button"
+              aria-expanded={allTopics}
+              onClick={() => setAllTopics((v) => !v)}
+              className="h-8 rounded-full px-2 text-[13px] font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            >
+              {allTopics ? t('Fewer categories') : t('More categories')}
+            </button>
+          )}
+        </div>
+      )}
+      <div className="mt-3">
+        {list.isPending ? (
+          <div className="space-y-3 px-5 pb-5">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <Skeleton key={i} className="h-10 w-full" />
+            ))}
+          </div>
+        ) : list.isError ? (
+          topic === null ? (
+            <p className="px-5 pb-5 text-[13px] text-ink-3">{t('Activity is unavailable right now.')}</p>
+          ) : (
+            <ErrorState className="py-6" message={analyticsErrorMessage(byTopic.error)} onRetry={() => void byTopic.refetch()} />
+          )
+        ) : !items?.length ? (
+          <EmptyState icon={MessagesSquare} title={t('No conversations yet')} description={t('When employees ask the assistant a question, it shows up here.')} />
+        ) : (
+          <ul className="divide-y divide-line border-t border-line">
+            {items.map((a) => (
+              <QuestionItem key={a.conversation_id} item={a} />
+            ))}
+          </ul>
         )}
       </div>
     </Card>
@@ -144,32 +225,7 @@ export default function Overview() {
       )}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <Card>
-          <CardHeader
-            eyebrow={t('Recent activity')}
-            title={t('Latest questions')}
-            description={t('The ten most recent questions to the assistant, who asked them and what it answered.')}
-          />
-          <div className="mt-3">
-            {loading ? (
-              <div className="space-y-3 px-5 pb-5">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <Skeleton key={i} className="h-10 w-full" />
-                ))}
-              </div>
-            ) : dash.isError ? (
-              <p className="px-5 pb-5 text-[13px] text-ink-3">{t('Activity is unavailable right now.')}</p>
-            ) : !dash.data.recentActivity.length ? (
-              <EmptyState icon={MessagesSquare} title={t('No conversations yet')} description={t('When employees ask the assistant a question, it shows up here.')} />
-            ) : (
-              <ul className="divide-y divide-line border-t border-line">
-                {dash.data.recentActivity.map((a) => (
-                  <QuestionItem key={a.conversation_id} item={a} />
-                ))}
-              </ul>
-            )}
-          </div>
-        </Card>
+        <LatestQuestions />
 
         <div className="space-y-6">
           <StorageCard />

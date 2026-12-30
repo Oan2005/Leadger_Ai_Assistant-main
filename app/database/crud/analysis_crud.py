@@ -1,5 +1,6 @@
 from datetime import datetime
 
+from app.database.crud.conversation_analysis_crud import QUESTIONS_ONLY
 from app.database.db_connection import connect_to_database
 
 # Optional period: only conversations from ``since`` on (None: all time).
@@ -7,7 +8,8 @@ _SINCE = "(%(since)s::timestamptz IS NULL OR c.created_at >= %(since)s::timestam
 
 
 def get_company_analytics(company_id: str, since: datetime | None = None) -> dict:
-    """Return all analytics for a company in a single database connection."""
+    """Return all analytics for a company in a single database connection. Greetings and other small
+    talk are not questions, so no figure includes them."""
     params = {"company_id": company_id, "since": since}
 
     with connect_to_database() as con:
@@ -26,8 +28,8 @@ def get_company_analytics(company_id: str, since: datetime | None = None) -> dic
                 FROM conversations c
                 LEFT JOIN conversation_analysis ca
                     ON ca.conversation_id = c.conversation_id
-                WHERE c.company_id = %(company_id)s AND {since};
-                """.format(since=_SINCE),
+                WHERE c.company_id = %(company_id)s AND {since} AND {questions};
+                """.format(since=_SINCE, questions=QUESTIONS_ONLY),
                 params,
             )
             row = cur.fetchone()
@@ -46,9 +48,9 @@ def get_company_analytics(company_id: str, since: datetime | None = None) -> dic
                 SELECT ca.sentiment, COUNT(*)
                 FROM conversation_analysis ca
                 JOIN conversations c ON ca.conversation_id = c.conversation_id
-                WHERE c.company_id = %(company_id)s AND {since}
+                WHERE c.company_id = %(company_id)s AND {since} AND {questions}
                 GROUP BY ca.sentiment;
-                """.format(since=_SINCE),
+                """.format(since=_SINCE, questions=QUESTIONS_ONLY),
                 params,
             )
             sentiment_distribution = [
@@ -61,9 +63,9 @@ def get_company_analytics(company_id: str, since: datetime | None = None) -> dic
                 SELECT ca.topic, COUNT(*)
                 FROM conversation_analysis ca
                 JOIN conversations c ON ca.conversation_id = c.conversation_id
-                WHERE c.company_id = %(company_id)s AND {since}
+                WHERE c.company_id = %(company_id)s AND {since} AND {questions}
                 GROUP BY ca.topic;
-                """.format(since=_SINCE),
+                """.format(since=_SINCE, questions=QUESTIONS_ONLY),
                 params,
             )
             topics = [{"topic": t, "count": cnt} for t, cnt in cur.fetchall()]
@@ -73,10 +75,11 @@ def get_company_analytics(company_id: str, since: datetime | None = None) -> dic
                 """
                 SELECT DATE(c.created_at) AS date, COUNT(*) AS question_count
                 FROM conversations c
-                WHERE c.company_id = %(company_id)s AND {since}
+                LEFT JOIN conversation_analysis ca ON ca.conversation_id = c.conversation_id
+                WHERE c.company_id = %(company_id)s AND {since} AND {questions}
                 GROUP BY DATE(c.created_at)
                 ORDER BY date;
-                """.format(since=_SINCE),
+                """.format(since=_SINCE, questions=QUESTIONS_ONLY),
                 params,
             )
             questions_over_time = [

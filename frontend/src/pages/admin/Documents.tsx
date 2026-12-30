@@ -35,6 +35,8 @@ interface QueueItem {
   progress: number;
   error?: string;
   chunks?: number;
+  /** Pages read from pictures: the row warns about them until it is dismissed. */
+  scannedPages?: number;
   replace?: boolean;
   version?: number;
   existing?: DuplicateUploadDetail['existing'];
@@ -125,6 +127,17 @@ function UploadRow({ item, onDismiss, onReplace }: { item: QueueItem; onDismiss:
           ) : null}
           {label}
         </p>
+        {item.phase === 'done' && !!item.scannedPages && (
+          <div className="mt-2 flex items-start gap-2 rounded-md border border-warn/30 bg-warn-soft px-3 py-2 text-[12.5px] text-ink-2" role="alert">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" aria-hidden />
+            <p>
+              <span className="font-medium text-ink">
+                {tn(item.scannedPages, '{n} page is a scan.', '{n} pages are scans.')}
+              </span>{' '}
+              {t('Numbers and text on scanned pages can be read wrong or missed, and the assistant would repeat the mistake. If you have the original Word file or a PDF with selectable text, upload that and delete this one.')}
+            </p>
+          </div>
+        )}
       </div>
       {item.phase === 'conflict' && (
         <Button size="sm" variant="secondary" icon={<RefreshCw className="h-3.5 w-3.5" />} onClick={onReplace}>
@@ -203,7 +216,7 @@ export default function Documents() {
     documentsApi
       .upload(next.file, (f) => patch(next.key, f >= 1 ? { phase: 'processing', progress: 1 } : { progress: f }), next.replace, next.access)
       .then((res) => {
-        patch(next.key, { phase: 'done', chunks: res.total_chunks, version: res.version });
+        patch(next.key, { phase: 'done', chunks: res.total_chunks, version: res.version, scannedPages: res.scanned_pages });
         refresh();
         if (res.replaced_document_id)
           toast.success(t('Document replaced (version {version})', { version: res.version }), t('{file} now answers from the new file.', { file: res.filename }));

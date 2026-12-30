@@ -75,4 +75,8 @@ Still open, from test pages run through the app's own reading and chunking code:
 - **A page mixing English and Arabic gave no chunks**: Docling classed the page as a picture, and the
   text under it was not chunked.
 
+Since 2026-12-30 the Documents page warns the admin when an uploaded PDF has scanned pages, and refuses a
+scan no text could be read from (`app/RAG/ingestion/scan_check.py`). A scanned page that gives no text
+inside a longer document is only covered by the general warning.
+
 Until this is solved, prefer the original Word file or a PDF with selectable text for Arabic policies.

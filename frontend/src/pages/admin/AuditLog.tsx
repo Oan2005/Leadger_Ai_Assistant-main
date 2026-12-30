@@ -127,6 +127,7 @@ function describe(e: AuditEntry): string[] {
     case 'document.uploaded':
       if (typeof d.version === 'number') out.push(t('Version {n}', { n: d.version }));
       if (d.replaced) out.push(t('Replaced the earlier version'));
+      if (typeof d.scanned_pages === 'number') out.push(tn(d.scanned_pages, '{n} page is a scan.', '{n} pages are scans.'));
       if (d.restricted) out.push(t('Only for: {names}', { names: departments(d.departments) }));
       break;
     case 'document.access_changed':

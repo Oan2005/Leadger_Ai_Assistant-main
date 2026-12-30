@@ -468,6 +468,10 @@ export const ar: Record<string, string> = {
   'Indexed · {n} chunks': 'تمت الفهرسة · {n} مقاطع',
   'Replaced as version {version} · {n} chunk': 'استُبدل كإصدار {version} · مقطع واحد',
   'Replaced as version {version} · {n} chunks': 'استُبدل كإصدار {version} · {n} مقاطع',
+  '{n} page is a scan.': 'صفحة واحدة ممسوحة ضوئياً.',
+  '{n} pages are scans.': 'عدد الصفحات الممسوحة ضوئياً: {n}.',
+  'Numbers and text on scanned pages can be read wrong or missed, and the assistant would repeat the mistake. If you have the original Word file or a PDF with selectable text, upload that and delete this one.':
+    'قد تُقرأ الأرقام والنصوص في الصفحات الممسوحة ضوئياً بشكل خاطئ أو لا تُقرأ، وسيكرر المساعد هذا الخطأ. إذا كان لديك ملف Word الأصلي أو ملف PDF بنص قابل للتحديد، فارفعه واحذف هذا الملف.',
   'Document indexed': 'تمت فهرسة المستند',
   '{file} is now available to the assistant.': '{file} متاح الآن للمساعد.',
   'Document replaced (version {version})': 'تم استبدال المستند (الإصدار {version})',
@@ -661,6 +665,8 @@ export const ar: Record<string, string> = {
   'The uploaded file is empty.': 'الملف المرفوع فارغ.',
   'The document contains no readable content.': 'لا يحتوي المستند على محتوى قابل للقراءة.',
   'Unable to extract content from the uploaded document.': 'تعذّر استخراج المحتوى من المستند المرفوع.',
+  'This file is a scan and no text could be read from it. Upload the original Word file or a PDF with selectable text.':
+    'هذا الملف ممسوح ضوئياً وتعذّرت قراءة أي نص منه. ارفع ملف Word الأصلي أو ملف PDF بنص قابل للتحديد.',
   'No chunks were generated from the document.': 'لم يتم إنشاء أي مقاطع من المستند.',
   'Failed to process the document.': 'فشلت معالجة المستند.',
   'Embedding service is currently unavailable.': 'خدمة التضمين غير متاحة حالياً.',

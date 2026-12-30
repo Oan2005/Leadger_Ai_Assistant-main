@@ -35,6 +35,7 @@ from .route_services import get_user_by_id, require_admin
 from ..RAG.vector_database.pincecone_operations import delete_chunks, status_documents
 from ..database.crud.company_crud import can_add_to_namespace
 from ..RAG.response_cache import invalidate_document
+from ..RAG.ingestion.scan_check import scanned_page_count
 from ..database.crud.documents_crud import find_duplicate, list_company_documents, replace_document
 from ..rate_limit import limit_upload
 from ..plans import DEPARTMENT_DOCUMENTS
@@ -45,6 +46,9 @@ from ..database.crud.documents_crud import get_filename
 
 admin_router = APIRouter(tags=["admin-documents"])
 logger = logging.getLogger(__name__)
+
+_UNREADABLE_SCAN = ("This file is a scan and no text could be read from it. "
+                    "Upload the original Word file or a PDF with selectable text.")
 
 
 def _discard_vectors(document_id: str, namespace: str) -> bool:
@@ -306,6 +310,9 @@ def _ingest_upload(filename, contents: bytes, current_user, replace: bool = Fals
             # 6. Extract
             # --------------------------------------------------
 
+            # Scanned pages go through OCR, which can get numbers wrong: the admin is told.
+            scanned_pages = scanned_page_count(file_path)
+
             try:
                 extract = extract_to_objects(file_path)
 
@@ -320,7 +327,7 @@ def _ingest_upload(filename, contents: bytes, current_user, replace: bool = Fals
             if not extract:
                 raise HTTPException(
                     status_code=400,
-                    detail="The document contains no readable content."
+                    detail=_UNREADABLE_SCAN if scanned_pages else "The document contains no readable content."
                 )
 
             # --------------------------------------------------
@@ -358,7 +365,7 @@ def _ingest_upload(filename, contents: bytes, current_user, replace: bool = Fals
                 if not vectors:
                     raise HTTPException(
                         status_code=400,
-                        detail="No chunks were generated from the document."
+                        detail=_UNREADABLE_SCAN if scanned_pages else "No chunks were generated from the document."
                     )
 
                 embedd_docs = embedd_chunks(vectors)
@@ -472,6 +479,7 @@ def _ingest_upload(filename, contents: bytes, current_user, replace: bool = Fals
         audit.record(requested_info, "document.uploaded", target_type="document", target_id=doc_id,
                      target_label=safe_filename,
                      details={"version": doc.version, "replaced": bool(replacing), "chunks": chunk_count,
+                              "scanned_pages": scanned_pages or None,
                               "restricted": restricted or None,
                               "departments": audit.department_names(company_id, department_ids) if restricted else None})
 
@@ -487,6 +495,8 @@ def _ingest_upload(filename, contents: bytes, current_user, replace: bool = Fals
             "total_chunks": chunk_count,
             "version": doc.version,
             "replaced_document_id": replacing["document_id"] if replacing else None,
+            # Pages read from pictures (OCR): above 0, the admin is asked to check them.
+            "scanned_pages": scanned_pages,
         }
 
     except HTTPException:

@@ -106,6 +106,8 @@ export interface UploadResponse {
   version: number;
   /** The document this upload replaced, when it was uploaded with `replace`. */
   replaced_document_id: string | null;
+  /** Pages read from pictures (OCR), where numbers and text can be wrong; 0 for none. */
+  scanned_pages: number;
 }
 /** The `detail` of a 409 from POST /upload. */
 export interface DuplicateUploadDetail {

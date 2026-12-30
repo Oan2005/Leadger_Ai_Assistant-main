@@ -462,11 +462,28 @@ class UploadRouteTests(UploadRouteBase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json(), {"status": True, "message": "Document uploaded successfully.",
                                       "document_id": "doc-1", "filename": "leave-policy.pdf", "total_chunks": 3,
-                                      "version": 1, "replaced_document_id": None})
+                                      "version": 1, "replaced_document_id": None, "scanned_pages": 0})
         self.mocks["can_add_to_namespace"].assert_called_once_with(company_id="company-a", vectors_numbers=3)
         self.assertEqual(len(self.mocks["insert_chunks"].call_args.args[0]), 3)
         self.assertEqual(self.mocks["create_documents"].call_args.kwargs["data"].total_chunks, 3)
         self.mocks["delete_chunks"].assert_not_called()
+
+    def test_scanned_pages_are_reported_and_the_upload_still_succeeds(self):
+        with mock.patch.object(uploads, "scanned_page_count", return_value=2), \
+                mock.patch.object(uploads.audit, "record") as record:
+            res = self.upload()
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["scanned_pages"], 2)
+        self.assertEqual(record.call_args.kwargs["details"]["scanned_pages"], 2)
+
+    def test_a_scan_without_readable_text_is_refused_with_the_reason(self):
+        for mocked, value in (("Parse_Doc_for_Rag", {"vectors": [], "document_id": "doc-1"}), ("extract_to_objects", None)):
+            with self.subTest(empty=mocked), mock.patch.object(uploads, "scanned_page_count", return_value=1):
+                self.mocks[mocked].return_value = value
+                res = self.upload()
+                self.assertEqual(res.status_code, 400)
+                self.assertIn("is a scan and no text could be read", res.json()["detail"])
+                self.mocks["insert_chunks"].assert_not_called()
 
     def test_record_failure_rolls_back_the_stored_vectors(self):
         for failure in (RuntimeError("db down"), False, {"success": False}):

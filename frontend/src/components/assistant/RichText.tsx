@@ -55,7 +55,7 @@ function parse(src: string): Block[] {
 
 export function RichText({ text }: { text: string }) {
   return (
-    <div className="space-y-3 text-[15px] leading-[1.65] text-ink">
+    <div dir="auto" className="space-y-3 text-[15px] leading-[1.65] text-ink">
       {parse(text).map((b, i) => {
         if (b.kind === 'h') return <p key={i} className="font-semibold text-ink">{inline(b.text)}</p>;
         if (b.kind === 'ul')
